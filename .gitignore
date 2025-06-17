@@ -1,0 +1,7 @@
+.nixtla-api
+*.pyc
+*.zip
+*.png
+data/
+results/
+*.log

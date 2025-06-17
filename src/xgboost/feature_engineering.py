@@ -1,0 +1,222 @@
+"""
+Feature engineering for cooling load prediction.
+"""
+
+import pandas as pd
+import numpy as np
+
+DEFAULT_WEATHER_COL_CONFIG = {
+    "temperature": "temperature",
+    "humidity": "humidity",
+    "global_solar_rad": "global_solar_rad",
+    "direct_solar_rad": "direct_solar_rad",
+    "diffuse_solar_rad": "diffuse_solar_rad",
+}
+
+
+def engineer_features(
+    df: pd.DataFrame, weather_col_config: dict = DEFAULT_WEATHER_COL_CONFIG
+) -> pd.DataFrame:
+    """
+    Engineers features for the cooling load prediction model.
+
+    Args:
+        df (pd.DataFrame): Input DataFrame, expected to be the output of
+                           data_preprocessing.py. It should have a DatetimeIndex,
+                           'total_cooling_load', 'is_public_holiday', and weather columns.
+        weather_col_config (dict, optional): A dictionary mapping generic weather
+                                             feature names (e.g., 'temperature',
+                                             'humidity', 'solar_radiation') to actual
+                                             column names in the input df.
+                                             If None, assumes standard names:
+                                             'temperature', 'humidity', 'solar_radiation'.
+
+    Returns:
+        pd.DataFrame: DataFrame with original columns plus engineered features.
+    """
+    df_eng = df.copy()
+
+    temp_col = weather_col_config.get("temperature")
+    humidity_col = weather_col_config.get("humidity")
+    solar_col = weather_col_config.get("solar_radiation")
+
+    if not isinstance(df_eng.index, pd.DatetimeIndex):
+        raise ValueError(
+            "Input DataFrame must have a DatetimeIndex. "
+            "Please ensure it is the output of data_preprocessing.py."
+        )
+
+    # 1. Time Features
+    df_eng["hour_of_day"] = df_eng.index.hour
+    df_eng["day_of_week"] = df_eng.index.dayofweek  # Monday=0, Sunday=6
+    df_eng["month"] = df_eng.index.month
+    df_eng["day_of_year"] = df_eng.index.dayofyear
+    df_eng["week_of_year"] = df_eng.index.isocalendar().week.astype("category")
+    df_eng["is_weekend"] = df_eng["day_of_week"].isin([5, 6]).astype("category")
+
+    # Cyclical time features
+    df_eng["hour_sin"] = np.sin(2 * np.pi * df_eng["hour_of_day"] / 24)
+    df_eng["hour_cos"] = np.cos(2 * np.pi * df_eng["hour_of_day"] / 24)
+    df_eng["month_sin"] = np.sin(2 * np.pi * df_eng["month"] / 12)
+    df_eng["month_cos"] = np.cos(2 * np.pi * df_eng["month"] / 12)
+    df_eng["day_of_week_sin"] = np.sin(2 * np.pi * df_eng["day_of_week"] / 7)
+    df_eng["day_of_week_cos"] = np.cos(2 * np.pi * df_eng["day_of_week"] / 7)
+
+    # 2. Lag Features (total_cooling_load)
+    target_col = "total_cooling_load"
+    if target_col in df_eng.columns:
+        # Lags around key periods (1h, 24h, 1 week)
+        lags = [1, 2, 3, 23, 24, 25, 47, 48, 49, 167, 168, 169]
+        for lag in lags:
+            df_eng[f"{target_col}_lag_{lag}h"] = df_eng[target_col].shift(lag)
+    else:
+        print(
+            f"Warning: Target column '{target_col}' not found. Skipping lag features for target."
+        )
+
+    # 3. Rolling Statistics (total_cooling_load)
+    # Shift by 1 to ensure rolling window uses past data only (no data leakage)
+    # if target_col in df_eng.columns:
+    #     rolling_windows = [3, 6, 12, 24, 48, 168]
+    #     for window in rolling_windows:
+    #         df_eng[f"{target_col}_roll_mean_{window}h"] = (
+    #             df_eng[target_col].rolling(window=window, min_periods=1).mean().shift(1)
+    #         )
+    #         df_eng[f"{target_col}_roll_std_{window}h"] = (
+    #             df_eng[target_col].rolling(window=window, min_periods=1).std().shift(1)
+    #         )
+    #         df_eng[f"{target_col}_roll_min_{window}h"] = (
+    #             df_eng[target_col].rolling(window=window, min_periods=1).min().shift(1)
+    #         )
+    #         df_eng[f"{target_col}_roll_max_{window}h"] = (
+    #             df_eng[target_col].rolling(window=window, min_periods=1).max().shift(1)
+    #         )
+    # else:
+    #     print(
+    #         f"Warning: Target column '{target_col}' not found. Skipping rolling stats for target."
+    #     )
+
+    # 4. Weather Features & Interactions
+    weather_features_to_lag = []
+    if temp_col and temp_col in df_eng.columns:
+        weather_features_to_lag.append(temp_col)
+        df_eng[f"{temp_col}_sq"] = df_eng[temp_col] ** 2
+        # df_eng[f"{temp_col}_x_is_weekend"] = df_eng[temp_col] * df_eng["is_weekend"]
+        if humidity_col and humidity_col in df_eng.columns:
+            df_eng[f"{temp_col}_x_{humidity_col}"] = (
+                df_eng[temp_col] * df_eng[humidity_col]
+            )
+
+    if humidity_col and humidity_col in df_eng.columns:
+        if humidity_col not in weather_features_to_lag:  # ensure not added twice
+            weather_features_to_lag.append(humidity_col)
+
+    if solar_col and solar_col in df_eng.columns:
+        if solar_col not in weather_features_to_lag:
+            weather_features_to_lag.append(solar_col)
+        df_eng[f"{solar_col}_x_hour"] = df_eng[solar_col] * df_eng["hour_of_day"]
+
+    # Lagged weather features
+    for weather_feature_name in weather_features_to_lag:
+        for lag in [1, 2, 3, 6, 12, 24]:  # Common lags for weather influence
+            df_eng[f"{weather_feature_name}_lag_{lag}h"] = df_eng[
+                weather_feature_name
+            ].shift(lag)
+
+    # 5. Holiday Encoding
+    if "is_public_holiday" in df_eng.columns:
+        # Flag if current day, previous, or next day is a holiday
+        df_eng["is_near_holiday"] = (
+            df_eng["is_public_holiday"]
+            .rolling(window=3, center=True, min_periods=1)
+            .sum()
+            > 0
+        ).astype("category")
+        df_eng["day_before_holiday"] = (
+            df_eng["is_public_holiday"].shift(-1).fillna(0).astype("category")
+        )
+        df_eng["day_after_holiday"] = (
+            df_eng["is_public_holiday"].shift(1).fillna(0).astype("category")
+        )
+    else:
+        print(
+            "Warning: 'is_public_holiday' column not found. Skipping holiday features."
+        )
+
+    return df_eng
+
+
+if __name__ == "__main__":
+    # This block is for testing the script directly.
+    # In a real scenario, this function would be imported and used by a training script.
+
+    print("--- Testing feature_engineering.py ---")
+    # Create a sample DataFrame similar to what data_preprocessing.py might output
+    start_date = "2024-01-01 00:00:00"
+    end_date = "2024-01-15 23:00:00"  # Extended for more robust lag/rolling checks
+    dt_index = pd.date_range(start_date, end_date, freq="H")
+
+    data = {
+        "total_cooling_load": np.random.rand(len(dt_index)) * 100
+        + np.sin(np.linspace(0, 20 * np.pi, len(dt_index))) * 20
+        + 50,
+        "temperature": np.random.rand(len(dt_index)) * 10
+        + 15
+        + np.cos(np.linspace(0, 10 * np.pi, len(dt_index))) * 5,
+        "humidity": np.random.rand(len(dt_index)) * 20
+        + 60
+        - np.sin(np.linspace(0, 5 * np.pi, len(dt_index))) * 10,
+        "solar_radiation": np.maximum(
+            0,
+            np.random.rand(len(dt_index))
+            * 800
+            * np.sin(np.linspace(0, 30 * np.pi, len(dt_index))),
+        ),  # Ensure non-negative
+        "is_public_holiday": np.random.choice([0, 1], size=len(dt_index), p=[0.9, 0.1]),
+    }
+    sample_df = pd.DataFrame(data, index=dt_index)
+
+    print("\nOriginal DataFrame head:")
+    print(sample_df.head(3))
+    print(f"Original DataFrame shape: {sample_df.shape}")
+
+    # Test with default weather column names
+    print("\n--- Test Case 1: Default Weather Column Names ---")
+    df_featured_default = engineer_features(sample_df.copy())
+    print("Featured DataFrame head (default weather columns):")
+    print(df_featured_default.head(3))
+    print(f"Featured DataFrame shape: {df_featured_default.shape}")
+    # print(f"Featured DataFrame columns: {df_featured_default.columns.tolist()}")
+
+    # Test with custom weather column names
+    print("\n--- Test Case 2: Custom Weather Column Names ---")
+    sample_df_custom_names = sample_df.rename(
+        columns={
+            "temperature": "AirTemp_KP",
+            "humidity": "RelHum_KP",
+            "solar_radiation": "SolarRad_KP",
+        }
+    )
+    custom_weather_config = {
+        "temperature": "AirTemp_KP",
+        "humidity": "RelHum_KP",
+        "solar_radiation": "SolarRad_KP",
+    }
+    df_featured_custom = engineer_features(
+        sample_df_custom_names.copy(), weather_col_config=custom_weather_config
+    )
+    print("Featured DataFrame head (custom weather columns):")
+    print(df_featured_custom.head(3))
+    print(f"Featured DataFrame shape (custom): {df_featured_custom.shape}")
+    assert f"{custom_weather_config['temperature']}_sq" in df_featured_custom.columns
+    assert (
+        f"{custom_weather_config['solar_radiation']}_x_hour"
+        in df_featured_custom.columns
+    )
+
+    # Check for NaNs introduced by lags/rolling features (expected at the beginning)
+    print("\nNaN counts per column in featured DataFrame (default config):")
+    nan_counts = df_featured_default.isnull().sum()
+    print(nan_counts[nan_counts > 0])
+
+    print("\n--- Feature engineering test complete ---")

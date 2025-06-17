@@ -1,0 +1,326 @@
+import pandas as pd
+
+# Define file paths (assuming the script is run from the project root or paths are adjusted accordingly)
+BUILDING_A_COOLING_LOAD_PATH = (
+    "data/cooling_load_calculated/Building_A_summary_table.csv"
+)
+
+BUILDING_B_COOLING_LOAD_PATH = (
+    "data/cooling_load_calculated/Building_B_summary_table.csv"
+)
+HOLIDAYS_PATH = "data/public_holidays_calendar.csv"
+
+# Weather data paths
+AIR_TEMP_PATH = "data/hk_weather/air_temp_consolidated.csv"
+HUMIDITY_PATH = "data/hk_weather/humidity_consolidated.csv"
+INSOLATION_PATH = "data/hk_weather/insolation_consolidated.csv"
+
+# Constants
+TARGET_WEATHER_STATION = (
+    "King's Park"  # Or another relevant station like 'HK Observatory'
+)
+
+
+def load_building_data(file_path):
+    """Loads and preprocesses cooling load data for the given Building."""
+    df = pd.read_csv(file_path)
+    df["record_timestamp"] = pd.to_datetime(
+        df["record_timestamp"], format="%d/%m/%Y %H:%M"
+    )
+
+    # Select cooling load columns and sum them
+    cooling_load_cols = [col for col in df.columns if "cooling_load" in col]
+    df["total_cooling_load"] = df[cooling_load_cols].sum(axis=1)
+
+    df = df[["record_timestamp", "total_cooling_load"]]
+    df = df.set_index("record_timestamp")
+
+    # Resample to hourly, summing the load
+    df_hourly = df.resample("H").sum()
+    return df_hourly
+
+
+def load_weather_data(
+    air_temp_path, humidity_path, insolation_path, station="King's Park"
+):
+    """Loads, preprocesses, and merges weather data from specified station."""
+
+    # --- Temperature Data ---
+    # Note: air_temp_consolidated.csv is large. Consider chunking or optimized reading if memory issues arise.
+    try:
+        df_temp = pd.read_csv(air_temp_path)
+        df_temp["Date time"] = pd.to_datetime(df_temp["Date time"], format="%Y%m%d%H%M")
+        df_temp = df_temp.rename(
+            columns={
+                "Date time": "timestamp",
+                "Automatic Weather Station": "station",
+                "Air Temperature(degree Celsius)": "temperature",
+            }
+        )
+        if station:
+            df_temp = df_temp[df_temp["station"] == station]
+        df_temp = df_temp[["timestamp", "temperature"]].set_index("timestamp")
+        # Drop duplicate timestamps to ensure uniqueness
+        if df_temp.index.duplicated().any():
+            dup_count = df_temp.index.duplicated().sum()
+            print(
+                f"Warning: Temperature data has {dup_count} duplicate timestamps, dropping duplicates."
+            )
+            df_temp = df_temp[~df_temp.index.duplicated(keep="first")]
+    except FileNotFoundError:
+        print(f"Warning: Temperature data file not found at {air_temp_path}")
+        df_temp = pd.DataFrame(columns=["timestamp", "temperature"]).set_index(
+            "timestamp"
+        )
+    except Exception as e:
+        print(f"Error loading temperature data: {e}")
+        df_temp = pd.DataFrame(columns=["timestamp", "temperature"]).set_index(
+            "timestamp"
+        )
+
+    # --- Humidity Data ---
+    try:
+        df_humidity = pd.read_csv(humidity_path)
+        df_humidity["Date time"] = pd.to_datetime(
+            df_humidity["Date time"], format="%Y%m%d%H%M"
+        )
+        df_humidity = df_humidity.rename(
+            columns={
+                "Date time": "timestamp",
+                "Automatic Weather Station": "station",
+                "Relative Humidity(percent)": "humidity",
+            }
+        )
+        if station:
+            df_humidity = df_humidity[df_humidity["station"] == station]
+        df_humidity = df_humidity[["timestamp", "humidity"]].set_index("timestamp")
+        # Drop duplicate timestamps to ensure uniqueness
+        if df_humidity.index.duplicated().any():
+            dup_count = df_humidity.index.duplicated().sum()
+            print(
+                f"Warning: Humidity data has {dup_count} duplicate timestamps, dropping duplicates."
+            )
+            df_humidity = df_humidity[~df_humidity.index.duplicated(keep="first")]
+    except FileNotFoundError:
+        print(f"Warning: Humidity data file not found at {humidity_path}")
+        df_humidity = pd.DataFrame(columns=["timestamp", "humidity"]).set_index(
+            "timestamp"
+        )
+    except Exception as e:
+        print(f"Error loading humidity data: {e}")
+        df_humidity = pd.DataFrame(columns=["timestamp", "humidity"]).set_index(
+            "timestamp"
+        )
+
+    # --- Insolation Data ---
+    try:
+        df_insolation = pd.read_csv(insolation_path)
+        df_insolation["Date time"] = pd.to_datetime(
+            df_insolation["Date time"], format="%Y%m%d%H%M"
+        )
+        df_insolation = df_insolation.rename(
+            columns={
+                "Date time": "timestamp",
+                "Automatic Weather Station": "station",
+                "Global Solar Radiation(watt/square meter)": "global_solar_rad",
+                "Direct Solar Radiation(watt/square meter)": "direct_solar_rad",
+                "Diffuse Radiation(watt/square meter)": "diffuse_solar_rad",
+            }
+        )
+        if station:
+            df_insolation = df_insolation[df_insolation["station"] == station]
+        df_insolation = df_insolation[
+            ["timestamp", "global_solar_rad", "direct_solar_rad", "diffuse_solar_rad"]
+        ].set_index("timestamp")
+        # Drop duplicate timestamps to ensure uniqueness
+        if df_insolation.index.duplicated().any():
+            dup_count = df_insolation.index.duplicated().sum()
+            print(
+                f"Warning: Insolation data has {dup_count} duplicate timestamps, dropping duplicates."
+            )
+            # print some of the duplicate timestamps for debugging
+            # print(
+            #     f"Duplicate timestamps: {df_insolation.index[df_insolation.index.duplicated()].unique()[:5]}"
+            # )
+            df_insolation = df_insolation[~df_insolation.index.duplicated(keep="first")]
+    except FileNotFoundError:
+        print(f"Warning: Insolation data file not found at {insolation_path}")
+        df_insolation = pd.DataFrame(
+            columns=[
+                "timestamp",
+                "global_solar_rad",
+                "direct_solar_rad",
+                "diffuse_solar_rad",
+            ]
+        ).set_index("timestamp")
+    except Exception as e:
+        print(f"Error loading insolation data: {e}")
+        df_insolation = pd.DataFrame(
+            columns=[
+                "timestamp",
+                "global_solar_rad",
+                "direct_solar_rad",
+                "diffuse_solar_rad",
+            ]
+        ).set_index("timestamp")
+
+    # Align on common timestamps across weather data
+    common_idx = df_temp.index.intersection(df_humidity.index).intersection(
+        df_insolation.index
+    )
+    # Report number of dropped timestamps per dataset
+    print(
+        f"Original temperature timestamps: {len(df_temp.index)}, dropping {len(df_temp.index.difference(common_idx))} rows"
+    )
+    print(
+        f"Original humidity timestamps: {len(df_humidity.index)}, dropping {len(df_humidity.index.difference(common_idx))} rows"
+    )
+    print(
+        f"Original insolation timestamps: {len(df_insolation.index)}, dropping {len(df_insolation.index.difference(common_idx))} rows"
+    )
+
+    # Filter each DataFrame to the common timestamp index
+    df_temp = df_temp.loc[common_idx]
+    df_humidity = df_humidity.loc[common_idx]
+    df_insolation = df_insolation.loc[common_idx]
+
+    print(df_temp.head())
+    print(df_humidity.head())
+    print(df_insolation.head())
+
+    # Merge weather data
+    df_weather = pd.concat([df_temp, df_humidity, df_insolation], axis=1)
+
+    # filter out any rows before 2024-01-01
+    df_weather = df_weather[df_weather.index >= "2024-01-01"]
+
+    # Resample to hourly, taking the mean
+    # For solar radiation, sum might be more appropriate if original data is instantaneous,
+    # but mean is used here for consistency with other weather variables as per prompt outline.
+    # Max/min could also be considered for temperature.
+    df_weather_hourly = df_weather.resample("H").mean()
+
+    return df_weather_hourly
+
+
+def load_holiday_data(file_path):
+    """Loads and preprocesses holiday data."""
+    df = pd.read_csv(file_path)
+    df["date"] = pd.to_datetime(df["date"])
+    df = df.set_index("date")
+    # Resample to hourly to match other data, forward fill holiday status
+    df_hourly = df.resample("H").ffill()
+    return df_hourly[["is_public_holiday"]]
+
+
+def merge_data(cooling_df, weather_df, holiday_df):
+    """Merges cooling load, weather, and holiday data."""
+    merged_df = weather_df.join(cooling_df, how="left")
+    merged_df = merged_df.join(holiday_df, how="left")
+
+    # Fill NA for holiday flag (e.g., if holiday data doesn't cover full range, assume not a holiday)
+    merged_df["is_public_holiday"] = (
+        merged_df["is_public_holiday"].fillna(0).astype(int)
+    )
+
+    # Handle other potential NAs, e.g., from weather data
+    # Simple forward fill then backward fill for weather features
+    weather_cols = [col for col in weather_df.columns if col in merged_df.columns]
+    merged_df[weather_cols] = merged_df[weather_cols].ffill().bfill()
+
+    return merged_df
+
+
+def preprocess_data_building(building_cooling_load_path):
+    """Main function to load, preprocess, and merge all data for Building A."""
+    print(f"Loading Building cooling load data from {building_cooling_load_path}...")
+    cooling_load = load_building_data(building_cooling_load_path)
+
+    print("Loading weather data...")
+    # Using King's Park as the target station, adjust if needed
+    weather_data = load_weather_data(
+        AIR_TEMP_PATH, HUMIDITY_PATH, INSOLATION_PATH, station=TARGET_WEATHER_STATION
+    )
+
+    print(f"Weather data head:\n{weather_data.head()}")
+
+    print("Loading holiday data...")
+    holiday_data = load_holiday_data(HOLIDAYS_PATH)
+
+    print("Merging data...")
+    final_df = merge_data(cooling_load, weather_data, holiday_data)
+
+    # Ensure data covers 2024 and Jan 2025 for training and potential future use
+    # The competition requires prediction for Jan 2025 for Building A.
+    # Training data is up to Dec 31, 2024.
+    # Weather data should ideally cover up to end of Jan 2025.
+
+    # check if the index is a datetime index
+    if not pd.api.types.is_datetime64_any_dtype(final_df.index):
+        raise ValueError("The index of the final DataFrame must be a datetime index.")
+
+    # Filter for the relevant period for training (all of 2024)
+    # The test period (Jan 2025) will be handled during feature engineering/splitting
+    final_df_2024 = final_df[final_df.index.year == 2024]  # type: ignore
+
+    # Also prepare data including Jan 2025 for later prediction if weather data is available
+    final_df_with_future_weather = final_df[
+        (final_df.index.year == 2024)  # type: ignore
+        | ((final_df.index.year == 2025) & (final_df.index.month == 1))  # type: ignore
+    ]
+
+    print("Data preprocessing complete.")
+    print("Shape of 2024 data:", final_df_2024.shape)
+    print("Shape of data including Jan 2025:", final_df_with_future_weather.shape)
+    print("\nFirst 5 rows of 2024 data:")
+    print(final_df_2024.head())
+    print("\nLast 5 rows of 2024 data:")
+    print(final_df_2024.tail())
+
+    # prepare data df by dropping rows with NaN in target column
+    final_df_with_data = final_df_with_future_weather.dropna(
+        subset=["total_cooling_load"]
+    )
+
+    # The function should return the dataframe that includes weather for the prediction period
+    # if available, as feature engineering might need it for lags.
+    return final_df_with_future_weather, final_df_with_data
+
+
+if __name__ == "__main__":
+    # This is for testing the script directly
+    # Ensure your CWD is the project root when running this directly,
+    # or adjust file paths.
+    # Example: python src/xgboost/data_preprocessing.py
+
+    # Adjust paths if running from a different directory than project root
+    import os
+
+    # If running from hk-building-kaggle-challenge/src/xgboost
+    if os.getcwd().endswith("src\\xgboost") or os.getcwd().endswith("src/xgboost"):
+        PROJECT_ROOT = "../.."
+    # If running from hk-building-kaggle-challenge/src
+    elif os.getcwd().endswith("src"):
+        PROJECT_ROOT = ".."
+    # If running from hk-building-kaggle-challenge (project root)
+    else:
+        PROJECT_ROOT = "."
+
+    BUILDING_B_COOLING_LOAD_PATH = f"{PROJECT_ROOT}/{BUILDING_B_COOLING_LOAD_PATH}"
+    HOLIDAYS_PATH = f"{PROJECT_ROOT}/{HOLIDAYS_PATH}"
+    AIR_TEMP_PATH = f"{PROJECT_ROOT}/{AIR_TEMP_PATH}"
+    HUMIDITY_PATH = f"{PROJECT_ROOT}/{HUMIDITY_PATH}"
+    INSOLATION_PATH = f"{PROJECT_ROOT}/{INSOLATION_PATH}"
+
+    # processed_data = preprocess_data_building(BUILDING_B_COOLING_LOAD_PATH)
+    # print("\nFirst 5 rows of processed data (including Jan 2025 weather if available):")
+    # print(processed_data.head())
+    # print("\nLast 5 rows of processed data (including Jan 2025 weather if available):")
+    # print(processed_data.tail())
+    # print(f"\nProcessed data shape: {processed_data.shape}")
+    # print(f"\nProcessed data columns: {processed_data.columns.tolist()}")
+    # print(f"\nProcessed data info: {processed_data.info()}")
+
+    # # Check for NaNs
+    # print("\nNaN counts in processed data:")
+    # print(processed_data.isnull().sum())
