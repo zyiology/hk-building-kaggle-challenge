@@ -4,6 +4,7 @@ import numpy as np
 from sklearn.metrics import mean_squared_error
 from src.data_processing_a import load_data
 import os
+from src.xgboost import data_preprocessing
 
 
 def test_nixtla():
@@ -72,7 +73,6 @@ def submission_nixtla():
     """
     import pandas as pd
     import os
-    from src.data_processing_a import load_data
     import nixtla
 
     building_info = {
@@ -101,19 +101,41 @@ def submission_nixtla():
     submission_rows = []
 
     for bldg, info in building_info.items():
-        df = load_data(info["file"])
-        df = df.resample("h").mean()
-        cooling_cols = [c for c in df.columns if "cooling_load" in c]
-        df["total_cooling_load"] = df[cooling_cols].sum(axis=1)
+        # df = load_data(info["file"])
+        df, _ = data_preprocessing.preprocess_data_building(info["file"])
+
+        # prune df to last row with total cooling load
+        last_timestamp = df.index[df["total_cooling_load"].notna()].max()
+        df_pruned = df.loc[:last_timestamp].copy()
+
+        # change any NaN values in total_cooling_load to 0
+        df_pruned["total_cooling_load"] = df_pruned["total_cooling_load"].fillna(0)
+
+        # rename timestamp (index) column to record_timestamp
+        df_pruned.index.name = "record_timestamp"
+        df.index.name = "record_timestamp"
+
+        # retrieve future exogenous variables
+        future_first_timestamp = df_pruned.index.max() + pd.Timedelta(hours=1)
 
         # Forecast horizon
-        h = int(
-            (info["forecast_end"] - info["forecast_start"]).total_seconds() // 3600
-            + 12 * 24  # 12 days buffer
-        )
+        # h = int(
+        #     (info["forecast_end"] - info["forecast_start"]).total_seconds() // 3600
+        #     + 24  # 1 days buffer
+        # )
+
+        # future_last_timestamp = future_first_timestamp + pd.Timedelta(hours=h - 1)
+
+        future_exog = df.loc[future_first_timestamp:].copy()
+        future_exog = future_exog.drop(columns=["total_cooling_load"], errors="ignore")
+        future_exog = future_exog.reset_index()
+
+        h = len(future_exog)
+
         # Use cached forecast if available, else run Nixtla
         forecast_path = f"data/nixtla_forecast_{bldg}.csv"
-        if os.path.exists(forecast_path):
+        FORCE_OVERWRITE = True
+        if os.path.exists(forecast_path) and not FORCE_OVERWRITE:
             forecast_df = pd.read_csv(forecast_path)
             forecast_df["record_timestamp"] = pd.to_datetime(
                 forecast_df["record_timestamp"]
@@ -122,11 +144,12 @@ def submission_nixtla():
             with open(".nixtla-api", "r") as f:
                 api_key = f.read().strip()
             client = nixtla.NixtlaClient(api_key=api_key)
-            train_reset = df.reset_index()
+            train_reset = df_pruned.reset_index()
             forecast_df = client.forecast(
-                train_reset,
+                df=train_reset,
+                X_df=future_exog,
                 h=h,
-                freq="1H",
+                freq="h",
                 target_col="total_cooling_load",
                 time_col="record_timestamp",
             )
