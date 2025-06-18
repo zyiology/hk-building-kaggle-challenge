@@ -38,7 +38,9 @@ def engineer_features(
 
     temp_col = weather_col_config.get("temperature")
     humidity_col = weather_col_config.get("humidity")
-    solar_col = weather_col_config.get("solar_radiation")
+    global_solar_col = weather_col_config.get("global_solar_rad")
+    direct_solar_col = weather_col_config.get("direct_solar_rad")
+    diffuse_solar_col = weather_col_config.get("diffuse_solar_rad")
 
     if not isinstance(df_eng.index, pd.DatetimeIndex):
         raise ValueError(
@@ -48,7 +50,7 @@ def engineer_features(
 
     # 1. Time Features
     df_eng["hour_of_day"] = df_eng.index.hour
-    df_eng["day_of_week"] = df_eng.index.dayofweek  # Monday=0, Sunday=6
+    df_eng["day_of_week"] = df_eng.index.dayofweek
     df_eng["month"] = df_eng.index.month
     df_eng["day_of_year"] = df_eng.index.dayofyear
     df_eng["week_of_year"] = df_eng.index.isocalendar().week.astype("category")
@@ -61,6 +63,25 @@ def engineer_features(
     df_eng["month_cos"] = np.cos(2 * np.pi * df_eng["month"] / 12)
     df_eng["day_of_week_sin"] = np.sin(2 * np.pi * df_eng["day_of_week"] / 7)
     df_eng["day_of_week_cos"] = np.cos(2 * np.pi * df_eng["day_of_week"] / 7)
+    df_eng["day_sin"] = np.sin(2 * np.pi * df_eng["day_of_year"] / 365)
+
+    # 1a. Occupancy-based features
+    # Create a strong feature indicating if the building is likely occupied.
+    # This helps the model learn the sharp drop-offs during non-operational hours.
+    is_weekday = ~df_eng.index.dayofweek.isin([5, 6])
+    # Assuming standard office hours (e.g., 8 AM to 5 PM)
+    is_workhour = (df_eng.index.hour >= 8) & (df_eng.index.hour <= 17)
+    is_not_holiday = (
+        df_eng["is_public_holiday"] == 0
+        if "is_public_holiday" in df_eng.columns
+        else True
+    )
+    df_eng["is_working_hour"] = is_weekday & is_workhour & is_not_holiday
+
+    # convert hour_of_day, day_of_week, month to categorical
+    df_eng["hour_of_day"] = df_eng["hour_of_day"].astype("category")
+    df_eng["day_of_week"] = df_eng["day_of_week"].astype("category")
+    df_eng["month"] = df_eng["month"].astype("category")
 
     # 2. Lag Features (total_cooling_load)
     target_col = "total_cooling_load"
@@ -76,25 +97,25 @@ def engineer_features(
 
     # 3. Rolling Statistics (total_cooling_load)
     # Shift by 1 to ensure rolling window uses past data only (no data leakage)
-    # if target_col in df_eng.columns:
-    #     rolling_windows = [3, 6, 12, 24, 48, 168]
-    #     for window in rolling_windows:
-    #         df_eng[f"{target_col}_roll_mean_{window}h"] = (
-    #             df_eng[target_col].rolling(window=window, min_periods=1).mean().shift(1)
-    #         )
-    #         df_eng[f"{target_col}_roll_std_{window}h"] = (
-    #             df_eng[target_col].rolling(window=window, min_periods=1).std().shift(1)
-    #         )
-    #         df_eng[f"{target_col}_roll_min_{window}h"] = (
-    #             df_eng[target_col].rolling(window=window, min_periods=1).min().shift(1)
-    #         )
-    #         df_eng[f"{target_col}_roll_max_{window}h"] = (
-    #             df_eng[target_col].rolling(window=window, min_periods=1).max().shift(1)
-    #         )
-    # else:
-    #     print(
-    #         f"Warning: Target column '{target_col}' not found. Skipping rolling stats for target."
-    #     )
+    if target_col in df_eng.columns:
+        rolling_windows = [3, 6, 12, 24, 48, 168]
+        for window in rolling_windows:
+            df_eng[f"{target_col}_roll_mean_{window}h"] = (
+                df_eng[target_col].rolling(window=window, min_periods=1).mean().shift(1)
+            )
+            df_eng[f"{target_col}_roll_std_{window}h"] = (
+                df_eng[target_col].rolling(window=window, min_periods=1).std().shift(1)
+            )
+            df_eng[f"{target_col}_roll_min_{window}h"] = (
+                df_eng[target_col].rolling(window=window, min_periods=1).min().shift(1)
+            )
+            df_eng[f"{target_col}_roll_max_{window}h"] = (
+                df_eng[target_col].rolling(window=window, min_periods=1).max().shift(1)
+            )
+    else:
+        print(
+            f"Warning: Target column '{target_col}' not found. Skipping rolling stats for target."
+        )
 
     # 4. Weather Features & Interactions
     weather_features_to_lag = []
@@ -107,14 +128,33 @@ def engineer_features(
                 df_eng[temp_col] * df_eng[humidity_col]
             )
 
+        # temperature x month_sin/cos
+        df_eng[f"{temp_col}_x_month_sin"] = df_eng[temp_col] * df_eng["month_sin"]
+        df_eng[f"{temp_col}_x_month_cos"] = df_eng[temp_col] * df_eng["month_cos"]
+
+        # temperature x is_working_hour
+        if "is_working_hour" in df_eng.columns:
+            df_eng[f"{temp_col}_x_is_working_hour"] = (
+                df_eng[temp_col] * df_eng["is_working_hour"]
+            )
+
     if humidity_col and humidity_col in df_eng.columns:
         if humidity_col not in weather_features_to_lag:  # ensure not added twice
             weather_features_to_lag.append(humidity_col)
 
-    if solar_col and solar_col in df_eng.columns:
-        if solar_col not in weather_features_to_lag:
-            weather_features_to_lag.append(solar_col)
-        df_eng[f"{solar_col}_x_hour"] = df_eng[solar_col] * df_eng["hour_of_day"]
+    if diffuse_solar_col and diffuse_solar_col in df_eng.columns:
+        if diffuse_solar_col not in weather_features_to_lag:
+            weather_features_to_lag.append(diffuse_solar_col)
+        df_eng[f"{diffuse_solar_col}_sq"] = df_eng[diffuse_solar_col] ** 2
+
+        df_eng[f"{diffuse_solar_col}_x_hour_sin"] = (
+            df_eng[diffuse_solar_col] * df_eng["hour_sin"]
+        )
+
+    # if solar_col and solar_col in df_eng.columns:
+    #     if solar_col not in weather_features_to_lag:
+    #         weather_features_to_lag.append(solar_col)
+    #     df_eng[f"{solar_col}_x_hour"] = df_eng[solar_col] * df_eng["hour_of_day"]
 
     # Lagged weather features
     for weather_feature_name in weather_features_to_lag:
@@ -142,6 +182,8 @@ def engineer_features(
         print(
             "Warning: 'is_public_holiday' column not found. Skipping holiday features."
         )
+
+    df_eng["is_working_hour"] = df_eng["is_working_hour"].astype("category")
 
     return df_eng
 

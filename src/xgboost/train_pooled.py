@@ -2,14 +2,13 @@
 Orchestration script for XGBoost-based cooling load forecasting for the specified Building.
 """
 
-import argparse
 import logging
 import os
-import pandas as pd
-import numpy as np
 import xgboost as xgb
-import json
-from sklearn.model_selection import TimeSeriesSplit
+import numpy as np
+
+import pandas as pd
+# from sklearn.model_selection import TimeSeriesSplit
 
 from src.xgboost import data_preprocessing, feature_engineering, modeling
 
@@ -28,6 +27,8 @@ ALL_PREDICTIONS_PATH = os.path.join(MODEL_DIR, "all_buildings_predictions.csv")
 
 
 TARGET_COL = "total_cooling_load"
+
+logger = logging.getLogger(__name__)
 
 
 def ensure_dir(directory):
@@ -64,9 +65,12 @@ def predict_walk_forward(
         f"Last valid timestamp with non-NaN {target_col} for building {building_id} is {last_timestamp}."
     )
 
+    # get the timestamp 200 hours before the last timestamp, to get the range to save history_df
+    history_start_timestamp = last_timestamp - pd.Timedelta(hours=200)
+
     # history_df is the DataFrame we will use to generate features
     # should contain all rows up to the last timestamp
-    history_df = initial_df_raw.loc[:last_timestamp].copy()
+    history_df = initial_df_raw.loc[history_start_timestamp:last_timestamp].copy()
     if not isinstance(history_df.index, pd.DatetimeIndex):
         logger.warning(
             "initial_df_raw does not have a DatetimeIndex. Attempting conversion."
@@ -169,9 +173,11 @@ def predict_walk_forward(
 
         if i == 0:
             logger.info(f"X_pred for first step:\n{X_pred.to_string()}")
+            logger.info(f"X_pred dtypes:\n{X_pred.dtypes.to_dict()}")
 
         dpred = xgb.DMatrix(X_pred, enable_categorical=True)
-        prediction_value = model.predict(dpred)[0]
+        prediction = model.predict(dpred)
+        prediction_value = prediction[0]
 
         predictions_list.append(
             {
@@ -259,30 +265,57 @@ def main(args):
         BUILDING_D_DATA
     )
 
-    df_a_feat = feature_engineering.engineer_features(df_a_with_data.copy())
-    df_b_feat = feature_engineering.engineer_features(df_b_with_data.copy())
-    df_c_feat = feature_engineering.engineer_features(df_c_with_data.copy())
-    df_d_feat = feature_engineering.engineer_features(df_d_with_data.copy())
+    # Add building_id
+    df_a_with_data["building_id"] = "A"
+    df_b_with_data["building_id"] = "B"
+    df_c_with_data["building_id"] = "C"
+    df_d_with_data["building_id"] = "D"
 
-    df_a_feat["building_id"] = "A"
-    df_b_feat["building_id"] = "B"
-    df_c_feat["building_id"] = "C"
-    df_d_feat["building_id"] = "D"
+    # Engineer features separately to ensure target-derived features are building-specific
+    logger.info("Engineering features for Building A...")
+    df_a_eng = feature_engineering.engineer_features(df_a_with_data)
 
-    df_ab_feat = pd.concat([df_a_feat, df_b_feat], axis=0)
+    logger.info("Engineering features for Building B...")
+    df_b_eng = feature_engineering.engineer_features(df_b_with_data)
 
-    df_ab_feat["building_id"] = df_ab_feat["building_id"].astype("category")
-    df_c_feat["building_id"] = df_c_feat["building_id"].astype("category")
-    df_d_feat["building_id"] = df_d_feat["building_id"].astype("category")
+    # Combine A and B after feature engineering
+    df_ab_eng = pd.concat([df_a_eng, df_b_eng], ignore_index=False)
+    df_ab_eng["building_id"] = df_ab_eng["building_id"].astype("category")
 
-    y_ab = df_ab_feat[TARGET_COL]
-    X_ab = df_ab_feat.drop(columns=[TARGET_COL])
+    logger.info("Engineering features for Building C...")
+    df_c_eng = feature_engineering.engineer_features(df_c_with_data)
+    df_c_eng["building_id"] = df_c_eng["building_id"].astype("category")
 
-    y_c = df_c_feat[TARGET_COL]
-    X_c = df_c_feat.drop(columns=[TARGET_COL])
+    logger.info("Engineering features for Building D...")
+    df_d_eng = feature_engineering.engineer_features(df_d_with_data)
+    df_d_eng["building_id"] = df_d_eng["building_id"].astype("category")
 
-    y_d = df_d_feat[TARGET_COL]
-    X_d = df_d_feat.drop(columns=[TARGET_COL])
+    # --- Handle Missing Target Values ---
+    # Now that features are engineered, we drop rows where the target is NaN before training.
+    # This prevents the model from training on data points with unknown outcomes.
+
+    logger.info(f"Initial rows in combined A&B data: {len(df_ab_eng)}")
+    df_ab_eng.dropna(subset=[TARGET_COL], inplace=True)
+    logger.info(f"Rows after dropping NaNs in target for A&B: {len(df_ab_eng)}")
+
+    logger.info(f"Initial rows in C data: {len(df_c_eng)}")
+    df_c_eng.dropna(subset=[TARGET_COL], inplace=True)
+    logger.info(f"Rows after dropping NaNs in target for C: {len(df_c_eng)}")
+
+    logger.info(f"Initial rows in D data: {len(df_d_eng)}")
+    df_d_eng.dropna(subset=[TARGET_COL], inplace=True)
+    logger.info(f"Rows after dropping NaNs in target for D: {len(df_d_eng)}")
+
+    logger.info("Data preparation and cleaning complete. Ready for model training.")
+
+    y_ab = df_ab_eng[TARGET_COL]
+    X_ab = df_ab_eng.drop(columns=[TARGET_COL])
+
+    y_c = df_c_eng[TARGET_COL]
+    X_c = df_c_eng.drop(columns=[TARGET_COL])
+
+    y_d = df_d_eng[TARGET_COL]
+    X_d = df_d_eng.drop(columns=[TARGET_COL])
 
     common_model_features = X_ab.columns.tolist()
     X_c = X_c.reindex(columns=common_model_features, fill_value=0)
@@ -297,7 +330,7 @@ def main(args):
         f"Base model training data (A+B): X_train_ab shape {X_train_ab.shape}, y_train_ab shape {y_train_ab.shape}"
     )
 
-    tscv = TimeSeriesSplit(n_splits=args.tune_splits, test_size=args.tune_val_days * 24)
+    # tscv = TimeSeriesSplit(n_splits=args.tune_splits, test_size=args.tune_val_days * 24)
 
     building_id_dtype_for_pred = None
     if "building_id" in X_train_ab.columns:
@@ -332,10 +365,10 @@ def main(args):
         "tree_method": "hist",
     }
     # param_grid = {
-    #     "max_depth": [4, 5, 6],
-    #     "eta": [0.01, 0.05, 0.1],
-    #     "subsample": [0.7, 0.8, 1.0],
-    #     "colsample_bytree": [0.7, 0.8, 1.0],
+    #     "max_depth": [4, 5, 6, 7],
+    #     "eta": [0.01, 0.03, 0.05, 0.1],
+    #     "subsample": [0.7, 0.8, 0.9, 1.0],
+    #     "colsample_bytree": [0.7, 0.8, 0.9],
     # }
 
     # param_grid = {
@@ -346,9 +379,9 @@ def main(args):
     # }
 
     param_grid = {
-        "max_depth": [5],
+        "max_depth": [6],
         "eta": [0.05],
-        "subsample": [0.8],
+        "subsample": [0.9],
         "colsample_bytree": [0.7, 0.8],
     }
 
@@ -356,11 +389,21 @@ def main(args):
         X_train_ab,
         y_train_ab,
         param_grid=param_grid,
-        cv_splitter=tscv,
+        # cv_splitter=tscv,
+        cv_strategy="stratified",
         default_params=default_params,
         num_boost_round=args.num_boost_round_train,
         early_stopping_rounds=50,
     )
+
+    logger.info("Hyperparameter tuning results:")
+    logger.info(results_df)
+    if best_params is not None:
+        logger.info(f"Best parameters found: {best_params}")
+    else:
+        logger.warning("No best parameters found during tuning.")
+    # exit()
+
     results_df.to_csv(os.path.join(MODEL_DIR, "tuning_results.csv"), index=False)
     if args.tune and best_params is not None:
         base_params = best_params
@@ -395,11 +438,23 @@ def main(args):
     base_model.save_model(BASE_MODEL_PATH)
     logger.info(f"Base model saved to {BASE_MODEL_PATH}")
 
+    # Get feature importance (using 'gain')
+    importance_gain = base_model.get_score(importance_type="gain")
+    importance_df_gain = pd.DataFrame(
+        {
+            "feature": list(importance_gain.keys()),
+            "gain": list(importance_gain.values()),
+        }
+    ).sort_values("gain", ascending=False)
+
+    logger.info("\nFeature Importance (Gain):")
+    logger.info(f"\n{importance_df_gain.to_string()}")
+
     logger.info("Phase 3: Fine-tuning models")
     # For C and D, use last 7 days as validation for early stopping
     val_days = 7
     # Building C
-    c_val_cutoff = df_c_feat.index.max() - pd.Timedelta(days=val_days)
+    c_val_cutoff = df_c_eng.index.max() - pd.Timedelta(days=val_days)
     X_train_c_ft = X_c[X_c.index < c_val_cutoff]
     y_train_c_ft = y_c[y_c.index < c_val_cutoff]
     X_val_c_ft = X_c[X_c.index >= c_val_cutoff]
@@ -432,7 +487,7 @@ def main(args):
     logger.info(f"Model C fine-tuned saved to {MODEL_C_FINETUNED_PATH}")
 
     # Building D
-    d_val_cutoff = df_d_feat.index.max() - pd.Timedelta(days=val_days)
+    d_val_cutoff = df_d_eng.index.max() - pd.Timedelta(days=val_days)
     X_train_d_ft = X_d[X_d.index < d_val_cutoff]
     y_train_d_ft = y_d[y_d.index < d_val_cutoff]
     X_val_d_ft = X_d[X_d.index >= d_val_cutoff]
@@ -630,119 +685,3 @@ def main(args):
         ).to_csv(SUBMISSION_FILE_PATH, index=False)
 
     logger.info("Script finished successfully.")
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(
-        description="Train and predict with pooled XGBoost model for building cooling load."
-    )
-
-    parser.add_argument(
-        "--random_seed", type=int, default=42, help="Random seed for reproducibility."
-    )
-    parser.add_argument(
-        "--eta", type=float, default=0.05, help="Learning rate for XGBoost."
-    )
-    parser.add_argument(
-        "--max_depth", type=int, default=5, help="Max depth for XGBoost trees."
-    )
-    parser.add_argument(
-        "--subsample",
-        type=float,
-        default=0.8,
-        help="Subsample ratio of the training instance.",
-    )
-    parser.add_argument(
-        "--colsample_bytree",
-        type=float,
-        default=0.8,
-        help="Subsample ratio of columns when constructing each tree.",
-    )
-
-    parser.add_argument(
-        "--num_boost_round_train",
-        type=int,
-        default=1000,
-        help="Number of boosting rounds for base model training.",
-    )
-    parser.add_argument(
-        "--early_stopping_rounds_train",
-        type=int,
-        default=50,
-        help="Early stopping rounds for base model training.",
-    )
-    parser.add_argument(
-        "--tune",
-        type=bool,
-        default=True,
-        help="Whether to perform hyperparameter tuning for the base model.",
-    )
-
-    parser.add_argument(
-        "--tune_splits",
-        type=int,
-        default=5,
-        help="Number of splits for time series cross-validation during tuning.",
-    )
-
-    parser.add_argument(
-        "--tune_val_days",
-        type=int,
-        default=7,
-        help="Number of days to use for validation during tuning.",
-    )
-
-    parser.add_argument(
-        "--num_boost_round_ft",
-        type=int,
-        default=200,
-        help="Number of boosting rounds for fine-tuning.",
-    )
-    parser.add_argument(
-        "--early_stopping_rounds_ft",
-        type=int,
-        default=20,
-        help="Early stopping rounds for fine-tuning.",
-    )
-    parser.add_argument(
-        "--ft_eta_multiplier",
-        type=float,
-        default=0.1,
-        help="Multiplier for base learning rate during fine-tuning (e.g., 0.1 for 10x smaller).",
-    )
-
-    parser.add_argument(
-        "--skip_processing",
-        type=bool,
-        default=False,
-        help="directly produce submission file from previous predictions",
-    )
-
-    args = parser.parse_args()
-
-    ensure_dir(MODEL_DIR)
-
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-        handlers=[
-            logging.FileHandler(os.path.join(MODEL_DIR, "xgboost_training_pooled.log")),
-            logging.StreamHandler(),
-        ],
-        force=True,  # Add force=True to reconfigure logging if already configured by imports
-    )
-    logger = logging.getLogger(__name__)
-
-    if args.skip_processing:
-        submission_df = construct_submission_df_from_csv(ALL_PREDICTIONS_PATH)
-        if submission_df.empty:
-            logger.warning(
-                "No predictions were generated. Submission file will be empty."
-            )
-        submission_df.to_csv(
-            SUBMISSION_FILE_PATH,
-            index=False,
-        )
-        logger.info(f"Submission file saved to {SUBMISSION_FILE_PATH}")
-    else:
-        main(args)

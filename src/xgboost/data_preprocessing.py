@@ -36,7 +36,12 @@ def load_building_data(file_path):
     df = df.set_index("record_timestamp")
 
     # Resample to hourly, summing the load
-    df_hourly = df.resample("H").sum()
+    # df_hourly = df.resample("H").sum(min_count=1)
+
+    # Resample to hourly, taking the mean
+    # df_hourly = df.resample("H").mean()
+    df_hourly = df.resample("h").agg({"total_cooling_load": "mean"}).dropna()
+
     return df_hourly
 
 
