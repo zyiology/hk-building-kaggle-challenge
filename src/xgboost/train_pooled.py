@@ -5,6 +5,7 @@ Orchestration script for XGBoost-based cooling load forecasting for the specifie
 import logging
 import os
 import xgboost as xgb
+import lightgbm as lgb
 import numpy as np
 
 import pandas as pd
@@ -30,10 +31,24 @@ TARGET_COL = "total_cooling_load"
 
 logger = logging.getLogger(__name__)
 
+# Global variables for model paths - will be updated in main()
+MODEL_DIR = "results/xgboost_pooled/" # Default, will be changed by model_type
+BASE_MODEL_PATH = ""
+MODEL_C_FINETUNED_PATH = ""
+MODEL_D_FINETUNED_PATH = ""
+ALL_PREDICTIONS_PATH = ""
+SUBMISSION_FILE_PATH = "test.csv"  # Deliverable, name is fixed
+
 
 def ensure_dir(directory):
     if not os.path.exists(directory):
         os.makedirs(directory)
+    # Also ensure parent directory of files if they are specified with subdirs not covered by MODEL_DIR
+    for path_var in [BASE_MODEL_PATH, MODEL_C_FINETUNED_PATH, MODEL_D_FINETUNED_PATH, ALL_PREDICTIONS_PATH]:
+        if path_var: # ensure only if path is set
+            parent_dir = os.path.dirname(path_var)
+            if parent_dir and not os.path.exists(parent_dir):
+                os.makedirs(parent_dir)
 
 
 def predict_walk_forward(
@@ -46,10 +61,11 @@ def predict_walk_forward(
     feature_columns,
     weather_cols,
     holiday_col,
-    building_id_target_dtype,  # Added to pass the dtype for 'building_id'
+    building_id_target_dtype,
+    model_type='xgboost', # Added model_type argument
 ):
     logger.info(
-        f"Starting walk-forward prediction for building {building_id} for {n_periods} periods."
+        f"Starting walk-forward prediction for building {building_id} for {n_periods} periods using {model_type}."
     )
 
     # find the last timestamp for which cooling_load is not NaN
@@ -175,8 +191,26 @@ def predict_walk_forward(
             logger.info(f"X_pred for first step:\n{X_pred.to_string()}")
             logger.info(f"X_pred dtypes:\n{X_pred.dtypes.to_dict()}")
 
-        dpred = xgb.DMatrix(X_pred, enable_categorical=True)
-        prediction = model.predict(dpred)
+        if model_type == 'xgboost':
+            dpred = xgb.DMatrix(X_pred, enable_categorical=True)
+            # XGBoost model's predict method might need iteration_range if early stopping was used
+            # Assuming model object is a Booster and best_iteration is available if needed.
+            # If model is from scikit-learn API, it might be model.predict(X_pred, iteration_range=(0, model.best_iteration))
+            # For a raw Booster, it's model.predict(dpred, iteration_range=(0, model.best_iteration))
+            # For simplicity, if early stopping was used, best_iteration is part of the saved model or handled by train function.
+            # Here we assume `model.predict(dpred)` uses the best iteration by default after loading.
+            prediction = model.predict(dpred)
+        elif model_type == 'lightgbm':
+            # LightGBM can use DataFrame directly.
+            # Categorical features should be pd.CategoricalDtype in X_pred.
+            # If early stopping was used, num_iteration=model.best_iteration should be used.
+            if hasattr(model, 'best_iteration') and model.best_iteration is not None and model.best_iteration > 0 :
+                prediction = model.predict(X_pred, num_iteration=model.best_iteration)
+            else:
+                prediction = model.predict(X_pred)
+        else:
+            raise ValueError(f"Unsupported model_type: {model_type}")
+
         prediction_value = prediction[0]
 
         predictions_list.append(
@@ -247,11 +281,28 @@ def construct_submission_df_from_csv(predictions_csv_path):
 
 
 def main(args):
-    ensure_dir(MODEL_DIR)
-    logger.info(f"Using model directory: {MODEL_DIR}")
+    global MODEL_DIR, BASE_MODEL_PATH, MODEL_C_FINETUNED_PATH, MODEL_D_FINETUNED_PATH, ALL_PREDICTIONS_PATH
+
+    model_type = args.model_type
+    logger.info(f"Selected model type: {model_type}")
+
+    if model_type == 'xgboost':
+        MODEL_DIR = "results/xgboost_pooled/"
+    elif model_type == 'lightgbm':
+        MODEL_DIR = "results/lightgbm_pooled/"
+    else:
+        raise ValueError(f"Unsupported model_type: {model_type}")
+
+    BASE_MODEL_PATH = os.path.join(MODEL_DIR, "base_model.json" if model_type == 'xgboost' else "base_model.txt")
+    MODEL_C_FINETUNED_PATH = os.path.join(MODEL_DIR, "model_c_finetuned.json" if model_type == 'xgboost' else "model_c_finetuned.txt")
+    MODEL_D_FINETUNED_PATH = os.path.join(MODEL_DIR, "model_d_finetuned.json" if model_type == 'xgboost' else "model_d_finetuned.txt")
+    ALL_PREDICTIONS_PATH = os.path.join(MODEL_DIR, "all_buildings_predictions.csv")
+
+    ensure_dir(MODEL_DIR) # Ensures MODEL_DIR and parent dirs of global paths are created
+    logger.info(f"Using model directory: {MODEL_DIR} for {model_type}")
     logger.info(f"Script arguments: {args}")
 
-    logger.info("Phase 1: Data Preparation & Feature Engineering")
+    logger.info(f"Phase 1: Data Preparation & Feature Engineering (common for {model_type})")
     df_a_raw, df_a_with_data = data_preprocessing.preprocess_data_building(
         BUILDING_A_DATA
     )
@@ -321,7 +372,7 @@ def main(args):
     X_c = X_c.reindex(columns=common_model_features, fill_value=0)
     X_d = X_d.reindex(columns=common_model_features, fill_value=0)
 
-    logger.info("Phase 2: Base Model Training (A+B)")
+    logger.info(f"Phase 2: Base Model Training (A+B) using {model_type}")
     # Train on all A+B data (no holdout/validation split)
     X_train_ab = X_ab.copy()
     y_train_ab = y_ab.copy()
@@ -378,68 +429,115 @@ def main(args):
     #     "colsample_bytree": [0.7, 0.8],
     # }
 
-    param_grid = {
-        "max_depth": [6],
-        "eta": [0.05],
-        "subsample": [0.9],
-        "colsample_bytree": [0.7, 0.8],
-    }
-
-    best_params, results_df = modeling.tune_hyperparameters_xgboost(
-        X_train_ab,
-        y_train_ab,
-        param_grid=param_grid,
-        # cv_splitter=tscv,
-        cv_strategy="stratified",
-        default_params=default_params,
-        num_boost_round=args.num_boost_round_train,
-        early_stopping_rounds=50,
-    )
-
-    logger.info("Hyperparameter tuning results:")
-    logger.info(results_df)
-    if best_params is not None:
-        logger.info(f"Best parameters found: {best_params}")
-    else:
-        logger.warning("No best parameters found during tuning.")
-    # exit()
-
-    results_df.to_csv(os.path.join(MODEL_DIR, "tuning_results.csv"), index=False)
-    if args.tune and best_params is not None:
-        base_params = best_params
-    else:
-        logger.info(
-            "No tuning performed or no best params found. Using default params."
-        )
-        base_params = {
-            "objective": "reg:squarederror",
-            "eval_metric": "rmse",
-            "eta": args.eta,
-            "max_depth": args.max_depth,
-            "subsample": args.subsample,
-            "colsample_bytree": args.colsample_bytree,
-            "tree_method": "hist",
-            "seed": args.random_seed,
+    best_params = None
+    if model_type == 'xgboost':
+        param_grid = { # XGBoost specific grid
+            "max_depth": [6],
+            "eta": [0.05], # learning_rate
+            "subsample": [0.9],
+            "colsample_bytree": [0.7, 0.8],
         }
-    logger.info(f"Using base model params: {base_params}")
+        default_params_tune = default_params # Defined earlier for XGBoost
+        logger.info(f"Starting XGBoost hyperparameter tuning for base model...")
+        best_params, results_df = modeling.tune_hyperparameters_xgboost(
+            X_train_ab,
+            y_train_ab,
+            param_grid=param_grid,
+            cv_strategy="stratified", # As per original
+            default_params=default_params_tune,
+            num_boost_round=args.num_boost_round_train,
+            early_stopping_rounds=50, # Standard early stopping for tuning
+        )
+    elif model_type == 'lightgbm':
+        # Placeholder LightGBM parameters as per instructions
+        lgb_default_params_tune = {
+            "objective": "regression_l1",
+            "metric": "rmse",
+            "random_state": args.random_seed,
+            "n_jobs": -1,
+            "verbose": -1,
+        }
+        # Using args for num_boost_round_train and others if available, else placeholders
+        lgb_param_grid = {
+            "learning_rate": [0.05, 0.1],
+            "n_estimators": [args.num_boost_round_train // 2, args.num_boost_round_train],
+            "max_depth": [5, 7], # LightGBM often uses -1 (no limit) but can be tuned
+            "num_leaves": [31, 61],
+            "subsample": [args.subsample if hasattr(args, 'subsample') else 0.8], # Use arg if present
+            "colsample_bytree": [args.colsample_bytree if hasattr(args, 'colsample_bytree') else 0.8], # Use arg if present
+        }
+        logger.info(f"Starting LightGBM hyperparameter tuning for base model...")
+        best_params, results_df = modeling.tune_hyperparameters_lightgbm(
+            X_train_ab,
+            y_train_ab,
+            param_grid=lgb_param_grid,
+            cv_strategy="stratified",
+            default_params=lgb_default_params_tune,
+            num_boost_round=args.num_boost_round_train, # Max rounds for each trial
+            early_stopping_rounds=50,
+        )
 
-    logger.info("Training full base model on ALL A+B data (no holdout)...")
-    # For final model, no early stopping, train on all data
-    base_model = modeling.train_xgboost_model_fold(
-        X_train_ab,
-        y_train_ab,
-        None,  # No validation set
-        None,  # No validation set
-        params=base_params,
-        num_boost_round=args.num_boost_round_train,
-        early_stopping_rounds=0,  # Pass 0 to disable early stopping
-        verbose_eval=100,
-    )
-    base_model.save_model(BASE_MODEL_PATH)
-    logger.info(f"Base model saved to {BASE_MODEL_PATH}")
+    logger.info(f"{model_type} Hyperparameter tuning results:")
+    if results_df is not None:
+      logger.info(results_df)
+      results_df.to_csv(os.path.join(MODEL_DIR, f"{model_type}_tuning_results.csv"), index=False)
 
-    # Get feature importance (using 'gain')
-    importance_gain = base_model.get_score(importance_type="gain")
+    if best_params is not None:
+        logger.info(f"Best {model_type} parameters found: {best_params}")
+        # For LightGBM, n_estimators from tuning grid might be different from num_boost_round for final training
+        # We'll use args.num_boost_round_train for final training rounds for consistency,
+        # but apply other tuned params.
+        final_train_params = best_params.copy()
+        if model_type == 'lightgbm' and 'n_estimators' in final_train_params:
+            del final_train_params['n_estimators'] # num_boost_round is passed separately to train_lightgbm_model_fold
+    else:
+        logger.warning(f"No best parameters found during {model_type} tuning. Using script defaults.")
+        if model_type == 'xgboost':
+            final_train_params = {
+                "objective": "reg:squarederror", "eval_metric": "rmse",
+                "eta": args.eta, "max_depth": args.max_depth,
+                "subsample": args.subsample, "colsample_bytree": args.colsample_bytree,
+                "tree_method": "hist", "seed": args.random_seed,
+            }
+        else: # LightGBM defaults
+            final_train_params = {
+                "objective": "regression_l1", "metric": "rmse",
+                "learning_rate": 0.05, "num_leaves": 31, "max_depth": -1,
+                "subsample": args.subsample if hasattr(args, 'subsample') else 0.8,
+                "colsample_bytree": args.colsample_bytree if hasattr(args, 'colsample_bytree') else 0.8,
+                "random_state": args.random_seed, "n_jobs": -1, "verbose": -1,
+            }
+    logger.info(f"Using base model params for {model_type}: {final_train_params}")
+
+    logger.info(f"Training full base {model_type} model on ALL A+B data (no holdout)...")
+    if model_type == 'xgboost':
+        base_model = modeling.train_xgboost_model_fold(
+            X_train_ab, y_train_ab, None, None,
+            params=final_train_params,
+            num_boost_round=args.num_boost_round_train,
+            early_stopping_rounds=0, verbose_eval=100,
+        )
+        base_model.save_model(BASE_MODEL_PATH)
+    elif model_type == 'lightgbm':
+        base_model = modeling.train_lightgbm_model_fold(
+            X_train_ab, y_train_ab, None, None,
+            params=final_train_params,
+            num_boost_round=args.num_boost_round_train, # n_estimators effectively
+            early_stopping_rounds=0, verbose_eval=100,
+        )
+        base_model.save_model(BASE_MODEL_PATH) # LightGBM saves as .txt
+    logger.info(f"Base {model_type} model saved to {BASE_MODEL_PATH}")
+
+    # Get feature importance (using 'gain' for XGBoost, 'gain' or 'split' for LightGBM)
+    if model_type == 'xgboost':
+        importance_gain = base_model.get_score(importance_type="gain")
+    elif model_type == 'lightgbm':
+        # LightGBM's feature_importance() returns an array. Need to match with feature names.
+        # Default importance type is 'split'. Use 'gain' for consistency if available.
+        importance_values = base_model.feature_importance(importance_type='gain')
+        feature_names = base_model.feature_name()
+        importance_gain = dict(zip(feature_names, importance_values))
+
     importance_df_gain = pd.DataFrame(
         {
             "feature": list(importance_gain.keys()),
@@ -447,10 +545,12 @@ def main(args):
         }
     ).sort_values("gain", ascending=False)
 
-    logger.info("\nFeature Importance (Gain):")
+    logger.info(f"\n{model_type} Feature Importance (Gain):")
     logger.info(f"\n{importance_df_gain.to_string()}")
+    importance_df_gain.to_csv(os.path.join(MODEL_DIR, f"{model_type}_feature_importance.csv"), index=False)
 
-    logger.info("Phase 3: Fine-tuning models")
+
+    logger.info(f"Phase 3: Fine-tuning {model_type} models")
     # For C and D, use last 7 days as validation for early stopping
     val_days = 7
     # Building C
@@ -461,30 +561,54 @@ def main(args):
     y_val_c_ft = y_c[y_c.index >= c_val_cutoff]
 
     logger.info(
-        f"Building C fine-tuning data: Train shape {X_train_c_ft.shape}, Val shape {X_val_c_ft.shape}"
+        f"Building C {model_type} fine-tuning data: Train shape {X_train_c_ft.shape}, Val shape {X_val_c_ft.shape}"
     )
 
-    model_c_finetuned = xgb.Booster()
+    # Load the trained base model to pass as pretrained_model / init_model
+    if model_type == 'xgboost':
+        loaded_base_model_for_ft = xgb.Booster()
+        loaded_base_model_for_ft.load_model(BASE_MODEL_PATH)
+    elif model_type == 'lightgbm':
+        loaded_base_model_for_ft = lgb.Booster(model_file=BASE_MODEL_PATH)
+
     if X_train_c_ft.empty or X_val_c_ft.empty:
-        logger.warning("Building C fine-tuning data is empty. Using base model for C.")
-        model_c_finetuned.load_model(BASE_MODEL_PATH)
+        logger.warning(f"Building C fine-tuning data is empty. Using base {model_type} model for C.")
+        # Simply copy base model file if no fine-tuning data
+        if model_type == 'xgboost':
+            model_c_finetuned = xgb.Booster()
+            model_c_finetuned.load_model(BASE_MODEL_PATH) # Or copy file
+        elif model_type == 'lightgbm':
+            model_c_finetuned = lgb.Booster(model_file=BASE_MODEL_PATH) # Or copy file
     else:
-        params_c_ft = base_params.copy()
-        params_c_ft["eta"] = base_params.get("eta", 0.05) * args.ft_eta_multiplier
-        logger.info(f"Fine-tuning params for C: {params_c_ft}")
-        model_c_finetuned = modeling.train_xgboost_model_fold(
-            X_train_c_ft,
-            y_train_c_ft,
-            X_val_c_ft,
-            y_val_c_ft,
-            params=params_c_ft,
-            num_boost_round=args.num_boost_round_ft,
-            early_stopping_rounds=args.early_stopping_rounds_ft,
-            verbose_eval=50,
-            pretrained_model=base_model,
-        )
+        params_c_ft = final_train_params.copy() # Start with best base params
+        if model_type == 'xgboost':
+            params_c_ft["eta"] = final_train_params.get("eta", 0.05) * args.ft_eta_multiplier
+        elif model_type == 'lightgbm':
+            params_c_ft["learning_rate"] = final_train_params.get("learning_rate", 0.05) * args.ft_eta_multiplier
+            if 'n_estimators' in params_c_ft: del params_c_ft['n_estimators'] # Use num_boost_round_ft
+
+        logger.info(f"Fine-tuning {model_type} params for C: {params_c_ft}")
+
+        if model_type == 'xgboost':
+            model_c_finetuned = modeling.train_xgboost_model_fold(
+                X_train_c_ft, y_train_c_ft, X_val_c_ft, y_val_c_ft,
+                params=params_c_ft,
+                num_boost_round=args.num_boost_round_ft,
+                early_stopping_rounds=args.early_stopping_rounds_ft,
+                verbose_eval=50,
+                pretrained_model=loaded_base_model_for_ft,
+            )
+        elif model_type == 'lightgbm':
+            model_c_finetuned = modeling.train_lightgbm_model_fold(
+                X_train_c_ft, y_train_c_ft, X_val_c_ft, y_val_c_ft,
+                params=params_c_ft,
+                num_boost_round=args.num_boost_round_ft,
+                early_stopping_rounds=args.early_stopping_rounds_ft,
+                verbose_eval=50,
+                pretrained_model=loaded_base_model_for_ft, # init_model for LightGBM
+            )
     model_c_finetuned.save_model(MODEL_C_FINETUNED_PATH)
-    logger.info(f"Model C fine-tuned saved to {MODEL_C_FINETUNED_PATH}")
+    logger.info(f"Model C fine-tuned ({model_type}) saved to {MODEL_C_FINETUNED_PATH}")
 
     # Building D
     d_val_cutoff = df_d_eng.index.max() - pd.Timedelta(days=val_days)
@@ -494,32 +618,47 @@ def main(args):
     y_val_d_ft = y_d[y_d.index >= d_val_cutoff]
 
     logger.info(
-        f"Building D fine-tuning data: Train shape {X_train_d_ft.shape}, Val shape {X_val_d_ft.shape}"
+        f"Building D {model_type} fine-tuning data: Train shape {X_train_d_ft.shape}, Val shape {X_val_d_ft.shape}"
     )
 
-    model_d_finetuned = xgb.Booster()
     if X_train_d_ft.empty or X_val_d_ft.empty:
-        logger.warning("Building D fine-tuning data is empty. Using base model for D.")
-        model_d_finetuned.load_model(BASE_MODEL_PATH)
+        logger.warning(f"Building D fine-tuning data is empty. Using base {model_type} model for D.")
+        if model_type == 'xgboost':
+            model_d_finetuned = xgb.Booster()
+            model_d_finetuned.load_model(BASE_MODEL_PATH)
+        elif model_type == 'lightgbm':
+            model_d_finetuned = lgb.Booster(model_file=BASE_MODEL_PATH)
     else:
-        params_d_ft = base_params.copy()
-        params_d_ft["eta"] = base_params.get("eta", 0.05) * args.ft_eta_multiplier
-        logger.info(f"Fine-tuning params for D: {params_d_ft}")
-        model_d_finetuned = modeling.train_xgboost_model_fold(
-            X_train_d_ft,
-            y_train_d_ft,
-            X_val_d_ft,
-            y_val_d_ft,
-            params=params_d_ft,
-            num_boost_round=args.num_boost_round_ft,
-            early_stopping_rounds=args.early_stopping_rounds_ft,
-            verbose_eval=50,
-            pretrained_model=base_model,
-        )
-    model_d_finetuned.save_model(MODEL_D_FINETUNED_PATH)
-    logger.info(f"Model D fine-tuned saved to {MODEL_D_FINETUNED_PATH}")
+        params_d_ft = final_train_params.copy()
+        if model_type == 'xgboost':
+            params_d_ft["eta"] = final_train_params.get("eta", 0.05) * args.ft_eta_multiplier
+        elif model_type == 'lightgbm':
+            params_d_ft["learning_rate"] = final_train_params.get("learning_rate", 0.05) * args.ft_eta_multiplier
+            if 'n_estimators' in params_d_ft: del params_d_ft['n_estimators']
 
-    logger.info("Phase 4: Generating predictions")
+        logger.info(f"Fine-tuning {model_type} params for D: {params_d_ft}")
+        if model_type == 'xgboost':
+            model_d_finetuned = modeling.train_xgboost_model_fold(
+                X_train_d_ft, y_train_d_ft, X_val_d_ft, y_val_d_ft,
+                params=params_d_ft,
+                num_boost_round=args.num_boost_round_ft,
+                early_stopping_rounds=args.early_stopping_rounds_ft,
+                verbose_eval=50,
+                pretrained_model=loaded_base_model_for_ft,
+            )
+        elif model_type == 'lightgbm':
+            model_d_finetuned = modeling.train_lightgbm_model_fold(
+                X_train_d_ft, y_train_d_ft, X_val_d_ft, y_val_d_ft,
+                params=params_d_ft,
+                num_boost_round=args.num_boost_round_ft,
+                early_stopping_rounds=args.early_stopping_rounds_ft,
+                verbose_eval=50,
+                pretrained_model=loaded_base_model_for_ft,
+            )
+    model_d_finetuned.save_model(MODEL_D_FINETUNED_PATH)
+    logger.info(f"Model D fine-tuned ({model_type}) saved to {MODEL_D_FINETUNED_PATH}")
+
+    logger.info(f"Phase 4: Generating predictions using {model_type}")
     all_building_predictions = []
 
     weather_cols_for_ffill = list(
@@ -527,14 +666,22 @@ def main(args):
     )
     holiday_col_for_ffill = "is_public_holiday"
 
-    final_base_model = xgb.Booster()
-    final_base_model.load_model(BASE_MODEL_PATH)
-    final_model_c = xgb.Booster()
-    final_model_c.load_model(MODEL_C_FINETUNED_PATH)
-    final_model_d = xgb.Booster()
-    final_model_d.load_model(MODEL_D_FINETUNED_PATH)
+    if model_type == 'xgboost':
+        final_base_model = xgb.Booster()
+        final_base_model.load_model(BASE_MODEL_PATH)
+        final_model_c = xgb.Booster()
+        final_model_c.load_model(MODEL_C_FINETUNED_PATH)
+        final_model_d = xgb.Booster()
+        final_model_d.load_model(MODEL_D_FINETUNED_PATH)
+    elif model_type == 'lightgbm':
+        final_base_model = lgb.Booster(model_file=BASE_MODEL_PATH)
+        final_model_c = lgb.Booster(model_file=MODEL_C_FINETUNED_PATH)
+        final_model_d = lgb.Booster(model_file=MODEL_D_FINETUNED_PATH)
+    else: # Should not happen
+        raise ValueError(f"Cannot load models for unsupported model_type: {model_type}")
 
-    logger.info("Generating predictions for Building A...")
+
+    logger.info(f"Generating predictions for Building A using {model_type}...")
     preds_a = predict_walk_forward(
         final_base_model,
         df_a_raw.copy(),
@@ -546,16 +693,17 @@ def main(args):
         weather_cols_for_ffill,
         holiday_col_for_ffill,
         building_id_dtype_for_pred,
+        model_type=model_type,
     )
     all_building_predictions.extend(preds_a)
 
-    logger.info("Generating predictions for Building B...")
+    logger.info(f"Generating predictions for Building B using {model_type}...")
     # building b's data ends on 2024-12-21, so we need to predict 10 extra days
     # to match the 30-day prediction window
     preds_b = predict_walk_forward(
         final_base_model,
         df_b_raw.copy(),
-        41 * 24,
+        41 * 24, # Predict extra days for B
         "B",
         feature_engineering.engineer_features,
         TARGET_COL,
@@ -563,10 +711,11 @@ def main(args):
         weather_cols_for_ffill,
         holiday_col_for_ffill,
         building_id_dtype_for_pred,
+        model_type=model_type,
     )
     all_building_predictions.extend(preds_b)
 
-    logger.info("Generating predictions for Building C...")
+    logger.info(f"Generating predictions for Building C using {model_type}...")
     preds_c = predict_walk_forward(
         final_model_c,
         df_c_raw.copy(),
@@ -578,10 +727,11 @@ def main(args):
         weather_cols_for_ffill,
         holiday_col_for_ffill,
         building_id_dtype_for_pred,
+        model_type=model_type,
     )
     all_building_predictions.extend(preds_c)
 
-    logger.info("Generating predictions for Building D...")
+    logger.info(f"Generating predictions for Building D using {model_type}...")
     preds_d = predict_walk_forward(
         final_model_d,
         df_d_raw.copy(),
@@ -593,6 +743,7 @@ def main(args):
         weather_cols_for_ffill,
         holiday_col_for_ffill,
         building_id_dtype_for_pred,
+        model_type=model_type,
     )
     all_building_predictions.extend(preds_d)
 
