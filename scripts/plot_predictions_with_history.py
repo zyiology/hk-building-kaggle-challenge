@@ -74,6 +74,7 @@ def load_historical_data(building_id):
 
     # Resample to hourly data (taking mean of 15-minute intervals)
     df_hourly = df.resample("H").agg({"total_cooling_load": "mean"}).dropna()
+    # df_hourly = df.resample("H").sum()
 
     print(f"  Processed {len(df_hourly)} hourly records")
     print(f"  Date range: {df_hourly.index.min()} to {df_hourly.index.max()}")
@@ -98,7 +99,10 @@ def load_predictions(test_csv_path):
     df["datetime"] = pd.to_datetime(df["prediction_time"])
 
     # Extract building ID from building_id column
-    df["building"] = df["building_id"].str.extract(r"Building([A-D])_")[0]
+    if df["building_id"][0].startswith("Building"):
+        df["building"] = df["building_id"].str.extract(r"Building([A-D])_")[0]
+    else:
+        df["building"] = df["building_id"].str.extract(r"([A-D])")[0]
 
     # Group by building
     predictions = {}
@@ -295,12 +299,94 @@ def create_combined_plot(historical_data_dict, predictions_dict, save_path=None)
     return fig, axes
 
 
+def only_plot_predictions():
+    test_csv_path = "results/test_timegpt.csv"
+    test_csv_path2 = "results/test_timegpt_with_exo.csv"
+
+    if not Path(test_csv_path).exists():
+        print(f"Error: {test_csv_path} not found!")
+        return
+
+    if not Path(test_csv_path2).exists():
+        print(f"Error: {test_csv_path2} not found!")
+        return
+
+    try:
+        predictions_dict = load_predictions(test_csv_path)
+        predictions_dict2 = load_predictions(test_csv_path2)
+    except Exception as e:
+        print(f"Error loading predictions: {e}")
+        return
+
+    fig, axes = plt.subplots(2, 2, figsize=(20, 12))
+    axes = axes.flatten()
+    buildings = ["A", "B", "C", "D"]
+    csv1_color = "orangered"
+    csv2_color = "darkgreen"
+    for i, building in enumerate(buildings):
+        ax = axes[i]
+
+        # Get data for this building
+        pred_data = predictions_dict.get(building, pd.DataFrame())
+        pred_data2 = predictions_dict2.get(building, pd.DataFrame())
+
+        # Plot predictions from first CSV
+        if not pred_data.empty:
+            ax.plot(
+                pred_data.index,
+                pred_data["predicted_load"],
+                color=csv1_color,
+                linewidth=2,
+                label="Predictions (XGBoost)",
+                alpha=0.9,
+            )
+
+        # Plot predictions from second CSV
+        if not pred_data2.empty:
+            ax.plot(
+                pred_data2.index,
+                pred_data2["predicted_load"],
+                color=csv2_color,
+                linewidth=2,
+                label="Predictions (XGBoost with is_working_hour flag)",
+                alpha=0.9,
+            )
+
+        # Formatting
+        ax.set_title(f"Building {building}", fontsize=14, fontweight="bold")
+        ax.set_xlabel("Date", fontsize=10)
+        ax.set_ylabel("Cooling Load (kW)", fontsize=10)
+        ax.legend(fontsize=9)
+        ax.grid(True, alpha=0.3)
+
+        # Format dates
+        if not pred_data.empty or not pred_data2.empty:
+            ax.xaxis.set_major_locator(mdates.MonthLocator())
+            ax.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d"))
+            plt.setp(ax.xaxis.get_majorticklabels(), rotation=45)
+
+    plt.suptitle(
+        "Cooling Load Predictions: XGBoost vs TimeGPT",
+        fontsize=16,
+        fontweight="bold",
+        y=0.98,
+    )
+    plt.tight_layout()
+    save_path = RESULTS_DIR / "all_buildings_predictions_comparison.png"
+    if save_path:
+        save_path = RESULTS_DIR / "all_buildings_predictions_comparison.png"
+        plt.savefig(save_path, dpi=300, bbox_inches="tight")
+        print(f"Saved comparison plot: {save_path}")
+    plt.show()
+
+
 def main():
     """Main function to orchestrate the plotting process."""
     print("=== Cooling Load Prediction Visualization ===\n")
 
     # Check if test.csv exists
-    test_csv_path = "test.csv"
+    test_csv_path = "test_xgboost7.csv"
+    # test_csv_path = "results/xgboost_pooled/all_buildings_predictions.csv"
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")
         return
@@ -372,4 +458,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # main()
+    only_plot_predictions()
