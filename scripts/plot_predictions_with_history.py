@@ -186,9 +186,13 @@ def plot_building_data(building_id, historical_data, predictions, save_path=None
     # Format x-axis dates
     if not historical_data.empty and not predictions.empty:
         # Show more detailed dates when we have both historical and prediction data
-        ax.xaxis.set_major_locator(mdates.MonthLocator())
-        ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
-        ax.xaxis.set_minor_locator(mdates.WeekdayLocator())
+        # ax.xaxis.set_major_locator(mdates.MonthLocator())
+        # ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
+        # ax.xaxis.set_minor_locator(mdates.WeekdayLocator())
+
+        locator = mdates.AutoDateLocator()
+        ax.xaxis.set_major_locator(locator)
+        ax.xaxis.set_major_formatter(mdates.AutoDateFormatter(locator))
     else:
         ax.xaxis.set_major_locator(mdates.DayLocator(interval=5))
         ax.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d"))
@@ -300,8 +304,8 @@ def create_combined_plot(historical_data_dict, predictions_dict, save_path=None)
 
 
 def only_plot_predictions():
-    test_csv_path = "results/test_timegpt.csv"
-    test_csv_path2 = "results/test_timegpt_with_exo.csv"
+    test_csv_path = "results/test_xgboost6.csv"
+    test_csv_path2 = "results/test_xgboost7.csv"
 
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")
@@ -366,7 +370,7 @@ def only_plot_predictions():
             plt.setp(ax.xaxis.get_majorticklabels(), rotation=45)
 
     plt.suptitle(
-        "Cooling Load Predictions: XGBoost vs TimeGPT",
+        "Cooling Load Predictions: XGBoost",
         fontsize=16,
         fontweight="bold",
         y=0.98,
@@ -385,8 +389,8 @@ def main():
     print("=== Cooling Load Prediction Visualization ===\n")
 
     # Check if test.csv exists
-    test_csv_path = "test_xgboost7.csv"
-    # test_csv_path = "results/xgboost_pooled/all_buildings_predictions.csv"
+    # test_csv_path = "test_xgboost7.csv"
+    test_csv_path = "results/xgboost_pooled/all_buildings_predictions.csv"
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")
         return
@@ -458,5 +462,5 @@ def main():
 
 
 if __name__ == "__main__":
-    # main()
-    only_plot_predictions()
+    main()
+    # only_plot_predictions()
