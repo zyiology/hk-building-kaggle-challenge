@@ -1,7 +1,8 @@
 import argparse
 import logging
 import os
-from src.xgboost.train_pooled import main
+from src.xgboost.train_pooled import main as main_xgboost
+from src.lightgbm.train_pooled import main as main_lightgbm
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
@@ -73,19 +74,19 @@ if __name__ == "__main__":
 
     # Fine-tuning arguments (shared concept, specific values might differ)
     parser.add_argument(
-        "--num_boost_round_ft", # For XGBoost
+        "--num_boost_round_ft",  # For XGBoost
         type=int,
         default=200,
         help="Number of boosting rounds for fine-tuning.",
     )
     parser.add_argument(
-        "--early_stopping_rounds_ft", # For XGBoost
+        "--early_stopping_rounds_ft",  # For XGBoost
         type=int,
         default=20,
         help="Early stopping rounds for fine-tuning.",
     )
     parser.add_argument(
-        "--ft_eta_multiplier", # For XGBoost
+        "--ft_eta_multiplier",  # For XGBoost
         type=float,
         default=0.1,
         help="Multiplier for base learning rate during XGBoost fine-tuning.",
@@ -93,23 +94,41 @@ if __name__ == "__main__":
 
     # LightGBM specific arguments
     parser.add_argument(
-        "--lgb_learning_rate", type=float, default=0.05, help="Learning rate for LightGBM."
+        "--lgb_learning_rate",
+        type=float,
+        default=0.05,
+        help="Learning rate for LightGBM.",
     )
     parser.add_argument(
-        "--lgb_n_estimators", type=int, default=1000, help="Number of estimators for LightGBM (num_boost_round)."
+        "--lgb_n_estimators",
+        type=int,
+        default=1000,
+        help="Number of estimators for LightGBM (num_boost_round).",
     )
     parser.add_argument(
-        "--lgb_max_depth", type=int, default=-1, help="Max depth for LightGBM trees (-1 for no limit)."
+        "--lgb_max_depth",
+        type=int,
+        default=-1,
+        help="Max depth for LightGBM trees (-1 for no limit).",
     )
     parser.add_argument(
-        "--lgb_num_leaves", type=int, default=31, help="Number of leaves for LightGBM trees."
+        "--lgb_num_leaves",
+        type=int,
+        default=31,
+        help="Number of leaves for LightGBM trees.",
     )
     # Using common --subsample and --colsample_bytree for LightGBM as well (maps to bagging_fraction and feature_fraction)
     parser.add_argument(
-        "--lgb_reg_alpha", type=float, default=0.0, help="L1 regularization term on weights for LightGBM."
+        "--lgb_reg_alpha",
+        type=float,
+        default=0.0,
+        help="L1 regularization term on weights for LightGBM.",
     )
     parser.add_argument(
-        "--lgb_reg_lambda", type=float, default=0.0, help="L2 regularization term on weights for LightGBM."
+        "--lgb_reg_lambda",
+        type=float,
+        default=0.0,
+        help="L2 regularization term on weights for LightGBM.",
     )
     parser.add_argument(
         "--lgb_ft_learning_rate_multiplier",
@@ -152,11 +171,16 @@ if __name__ == "__main__":
             logging.FileHandler(os.path.join(MODEL_DIR, log_file_name)),
             logging.StreamHandler(),
         ],
-        force=True, # Override any existing logger configurations
+        force=True,  # Override any existing logger configurations
     )
     # Create a logger specific to the model type being trained
     logger = logging.getLogger(f"train_{args.model_type}_pooled")
 
     # Pass all parsed args to the main function in train_pooled
     # train_pooled.py will then select which args to use based on args.model_type
-    main(args)
+    if args.model_type == "xgboost":
+        main_xgboost(args)
+    elif args.model_type == "lightgbm":
+        main_lightgbm(args)
+    else:
+        raise ValueError(f"Unsupported model_type: {args.model_type}")
