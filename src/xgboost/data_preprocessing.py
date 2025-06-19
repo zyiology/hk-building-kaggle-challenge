@@ -46,7 +46,12 @@ def load_building_data(file_path):
 
 
 def load_weather_data(
-    air_temp_path, humidity_path, insolation_path, station="King's Park"
+    air_temp_path,
+    humidity_path,
+    insolation_path,
+    temp_station="Sha Tin",
+    humidity_station="Sha Tin",
+    insolation_station="King's Park",
 ):
     """Loads, preprocesses, and merges weather data from specified station."""
 
@@ -62,8 +67,8 @@ def load_weather_data(
                 "Air Temperature(degree Celsius)": "temperature",
             }
         )
-        if station:
-            df_temp = df_temp[df_temp["station"] == station]
+        if temp_station:
+            df_temp = df_temp[df_temp["station"] == temp_station]
         df_temp = df_temp[["timestamp", "temperature"]].set_index("timestamp")
         # Drop duplicate timestamps to ensure uniqueness
         if df_temp.index.duplicated().any():
@@ -96,8 +101,8 @@ def load_weather_data(
                 "Relative Humidity(percent)": "humidity",
             }
         )
-        if station:
-            df_humidity = df_humidity[df_humidity["station"] == station]
+        if humidity_station:
+            df_humidity = df_humidity[df_humidity["station"] == humidity_station]
         df_humidity = df_humidity[["timestamp", "humidity"]].set_index("timestamp")
         # Drop duplicate timestamps to ensure uniqueness
         if df_humidity.index.duplicated().any():
@@ -132,8 +137,10 @@ def load_weather_data(
                 "Diffuse Radiation(watt/square meter)": "diffuse_solar_rad",
             }
         )
-        if station:
-            df_insolation = df_insolation[df_insolation["station"] == station]
+        if insolation_station:
+            df_insolation = df_insolation[
+                df_insolation["station"] == insolation_station
+            ]
         df_insolation = df_insolation[
             ["timestamp", "global_solar_rad", "direct_solar_rad", "diffuse_solar_rad"]
         ].set_index("timestamp")
@@ -244,7 +251,9 @@ def preprocess_data_building(building_cooling_load_path):
     print("Loading weather data...")
     # Using King's Park as the target station, adjust if needed
     weather_data = load_weather_data(
-        AIR_TEMP_PATH, HUMIDITY_PATH, INSOLATION_PATH, station=TARGET_WEATHER_STATION
+        AIR_TEMP_PATH,
+        HUMIDITY_PATH,
+        INSOLATION_PATH,
     )
 
     print(f"Weather data head:\n{weather_data.head()}")
