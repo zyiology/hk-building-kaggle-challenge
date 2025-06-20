@@ -24,6 +24,7 @@ def consolidate_csv_from_zips(folder_path: str, output_file: str):
             # Iterate through each CSV in the archive
             for member in z.namelist():
                 if member.lower().endswith(".csv"):
+                    print(f"Extracting {member} from {zip_name}")
                     with z.open(member) as csvfile:
                         # Read header once, then skip header rows in subsequent files
                         if columns is None:
@@ -52,11 +53,26 @@ def main():
         default=os.path.join(os.getcwd(), "data", "hk_weather"),
         help="Path to the data/hk_weather directory",
     )
+    parser.add_argument(
+        "--selected_sub_folders",
+        nargs="*",
+        default=None,
+        help="List of specific sub-folders to process (e.g., air_temp, humidity, etc.). If not provided, all sub-folders will be processed.",
+    )
+    parser.add_argument(
+        "--header_line",
+        default=0,
+        type=int,
+        help="Line number to use as header in the CSV files (default: 0, which means the first line is the header).",
+    )
     args = parser.parse_args()
 
     base_dir = args.hk_weather_dir
     # Iterate over each sub-folder (air_temp, humidity, ...)
     for sub in os.listdir(base_dir):
+        if args.selected_sub_folders and sub not in args.selected_sub_folders:
+            continue
+
         sub_path = os.path.join(base_dir, sub)
         if os.path.isdir(sub_path):
             output_csv = os.path.join(base_dir, f"{sub}_consolidated.csv")
