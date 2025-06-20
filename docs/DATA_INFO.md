@@ -2,6 +2,8 @@ Buildings A & B Date & Time Range: 1/1/2024 00:00 to 31/12/2024 23:45
 Buildings C & D Date & Time Range: 1/5/2024 00:00 to 31/5/2024 23:45.
 The raw data is located in `data/Buildings_Datasets`, with each building's data in `Building_X_summary_table.csv`, where X is the building identifier (A, B, C, or D). If you want to see the data, only read the first few rows, as the datasets are large.
 
+* Building B has missing data! 19/04/2024 00:15 to 26/06/2024 00:00 and 21/12/2024 00:45 to 31/12/2024 23:45 are missing.
+
 The data has already gone through some preprocessing, and is stored in `data/cooling_loading_calculated`. Please use that data.
 
 Description of columns:
