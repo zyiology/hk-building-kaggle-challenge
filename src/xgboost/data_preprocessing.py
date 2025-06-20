@@ -14,6 +14,7 @@ HOLIDAYS_PATH = "data/public_holidays_calendar.csv"
 AIR_TEMP_PATH = "data/hk_weather/air_temp_consolidated.csv"
 HUMIDITY_PATH = "data/hk_weather/humidity_consolidated.csv"
 INSOLATION_PATH = "data/hk_weather/insolation_consolidated.csv"
+WIND_PATH = "data/hk_weather/wind_consolidated.csv"
 
 # Constants
 TARGET_WEATHER_STATION = (
@@ -49,6 +50,7 @@ def load_weather_data(
     air_temp_path,
     humidity_path,
     insolation_path,
+    wind_path,
     temp_station="Sha Tin",
     humidity_station="Sha Tin",
     insolation_station="King's Park",
@@ -176,9 +178,43 @@ def load_weather_data(
             ]
         ).set_index("timestamp")
 
+    # --- Wind Data ---
+    try:
+        df_wind = pd.read_csv(wind_path)
+        df_wind["Date time"] = pd.to_datetime(df_wind["Date time"], format="%Y%m%d%H%M")
+        df_wind = df_wind.rename(
+            columns={
+                "Date time": "timestamp",
+                "Automatic Weather Station": "station",
+                "10-Minute Mean Wind Direction(Compass points)": "wind_direction",
+                "10-Minute Mean Speed(km/hour)": "wind_speed",
+            }
+        )
+        # Drop duplicate timestamps to ensure uniqueness
+        if df_wind.index.duplicated().any():
+            dup_count = df_wind.index.duplicated().sum()
+            print(
+                f"Warning: Wind data has {dup_count} duplicate timestamps, dropping duplicates."
+            )
+            df_wind = df_wind[~df_wind.index.duplicated(keep="first")]
+
+        # set wind_direction to categorical type
+        df_wind["wind_direction"] = df_wind["wind_direction"].astype("category")
+    except FileNotFoundError:
+        print("Warning: Wind data file not found at wind_consolidated.csv")
+        df_wind = pd.DataFrame(
+            columns=[
+                "timestamp",
+                "wind_direction",
+                "wind_speed",
+            ]
+        ).set_index("timestamp")
+
     # Align on common timestamps across weather data
-    common_idx = df_temp.index.intersection(df_humidity.index).intersection(
-        df_insolation.index
+    common_idx = (
+        df_temp.index.intersection(df_humidity.index)
+        .intersection(df_insolation.index)
+        .intersection(df_wind.index)
     )
     # Report number of dropped timestamps per dataset
     print(
@@ -195,13 +231,15 @@ def load_weather_data(
     df_temp = df_temp.loc[common_idx]
     df_humidity = df_humidity.loc[common_idx]
     df_insolation = df_insolation.loc[common_idx]
+    df_wind = df_wind.loc[common_idx]
 
     print(df_temp.head())
     print(df_humidity.head())
     print(df_insolation.head())
+    print(df_wind.head())
 
     # Merge weather data
-    df_weather = pd.concat([df_temp, df_humidity, df_insolation], axis=1)
+    df_weather = pd.concat([df_temp, df_humidity, df_insolation, df_wind], axis=1)
 
     # filter out any rows before 2024-01-01
     df_weather = df_weather[df_weather.index >= "2024-01-01"]
@@ -251,9 +289,7 @@ def preprocess_data_building(building_cooling_load_path):
     print("Loading weather data...")
     # Using King's Park as the target station, adjust if needed
     weather_data = load_weather_data(
-        AIR_TEMP_PATH,
-        HUMIDITY_PATH,
-        INSOLATION_PATH,
+        AIR_TEMP_PATH, HUMIDITY_PATH, INSOLATION_PATH, WIND_PATH
     )
 
     print(f"Weather data head:\n{weather_data.head()}")

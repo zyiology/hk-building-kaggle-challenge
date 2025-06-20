@@ -11,6 +11,8 @@ DEFAULT_WEATHER_COL_CONFIG = {
     "global_solar_rad": "global_solar_rad",
     "direct_solar_rad": "direct_solar_rad",
     "diffuse_solar_rad": "diffuse_solar_rad",
+    "wind_direction": "wind_direction",
+    "wind_speed": "wind_speed",
 }
 
 
@@ -41,6 +43,8 @@ def engineer_features(
     global_solar_col = weather_col_config.get("global_solar_rad")
     direct_solar_col = weather_col_config.get("direct_solar_rad")
     diffuse_solar_col = weather_col_config.get("diffuse_solar_rad")
+    wind_direction_col = weather_col_config.get("wind_direction")
+    wind_speed_col = weather_col_config.get("wind_speed")
 
     if not isinstance(df_eng.index, pd.DatetimeIndex):
         raise ValueError(
@@ -181,6 +185,12 @@ def engineer_features(
             df_eng[direct_solar_col] * df_eng["hour_sin"]
         )
 
+    if wind_speed_col and wind_speed_col in df_eng.columns:
+        # Interaction with is_working_hour
+        if "is_working_hour" in df_eng.columns:
+            df_eng[f"{wind_speed_col}_x_is_working_hour"] = (
+                df_eng[wind_speed_col] * df_eng["is_working_hour"]
+            )
     # if solar_col and solar_col in df_eng.columns:
     #     if solar_col not in weather_features_to_lag:
     #         weather_features_to_lag.append(solar_col)
