@@ -1,6 +1,6 @@
 import pandas as pd
 import numpy as np
-from typing import List, Tuple, Dict, Optional
+from typing import List, Tuple
 
 # Assuming these paths are relative to the project root
 # Will be adapted from src/xgboost/data_preprocessing.py
@@ -15,6 +15,7 @@ INSOLATION_PATH = "data/hk_weather/insolation_consolidated.csv"
 
 TARGET_COL = "total_cooling_load"
 
+
 # --- Copied and adapted from src/xgboost/data_preprocessing.py ---
 def load_building_data(file_path: str) -> pd.DataFrame:
     """Loads and preprocesses cooling load data for a given Building."""
@@ -27,7 +28,9 @@ def load_building_data(file_path: str) -> pd.DataFrame:
         df[TARGET_COL] = df[cooling_load_cols].sum(axis=1)
         df = df[["record_timestamp", TARGET_COL]]
         df = df.set_index("record_timestamp")
-        df_hourly = df.resample("h").agg({TARGET_COL: "mean"}).dropna(subset=[TARGET_COL])
+        df_hourly = (
+            df.resample("h").agg({TARGET_COL: "mean"}).dropna(subset=[TARGET_COL])
+        )
         return df_hourly
     except FileNotFoundError:
         print(f"Warning: Building data file not found at {file_path}")
@@ -120,12 +123,26 @@ def load_weather_data(
 
     if not dfs_weather:
         # Return empty DataFrame with expected columns if no weather data could be loaded
-        return pd.DataFrame(columns=["temperature", "humidity", "global_solar_rad", "direct_solar_rad", "diffuse_solar_rad"]).set_index(pd.DatetimeIndex([]))
+        return pd.DataFrame(
+            columns=[
+                "temperature",
+                "humidity",
+                "global_solar_rad",
+                "direct_solar_rad",
+                "diffuse_solar_rad",
+            ]
+        ).set_index(pd.DatetimeIndex([]))
 
     df_weather_merged = pd.concat(dfs_weather, axis=1)
 
     # Ensure all expected weather columns exist, fill with NaN if not
-    expected_weather_cols = ["temperature", "humidity", "global_solar_rad", "direct_solar_rad", "diffuse_solar_rad"]
+    expected_weather_cols = [
+        "temperature",
+        "humidity",
+        "global_solar_rad",
+        "direct_solar_rad",
+        "diffuse_solar_rad",
+    ]
     for col in expected_weather_cols:
         if col not in df_weather_merged.columns:
             df_weather_merged[col] = np.nan
@@ -144,10 +161,15 @@ def load_holiday_data(file_path: str) -> pd.DataFrame:
         return df_hourly[["is_public_holiday"]]
     except FileNotFoundError:
         print(f"Warning: Holiday data file not found at {file_path}")
-        return pd.DataFrame(columns=["is_public_holiday"]).set_index(pd.DatetimeIndex([]))
+        return pd.DataFrame(columns=["is_public_holiday"]).set_index(
+            pd.DatetimeIndex([])
+        )
     except Exception as e:
         print(f"Error loading holiday data from {file_path}: {e}")
-        return pd.DataFrame(columns=["is_public_holiday"]).set_index(pd.DatetimeIndex([]))
+        return pd.DataFrame(columns=["is_public_holiday"]).set_index(
+            pd.DatetimeIndex([])
+        )
+
 
 def merge_data(
     cooling_df: pd.DataFrame, weather_df: pd.DataFrame, holiday_df: pd.DataFrame
@@ -159,29 +181,40 @@ def merge_data(
     # Join cooling load data
     if not cooling_df.empty:
         merged_df = merged_df.join(cooling_df, how="left")
-    else: # Ensure TARGET_COL exists even if cooling_df is empty
+    else:  # Ensure TARGET_COL exists even if cooling_df is empty
         merged_df[TARGET_COL] = np.nan
 
     # Join holiday data
     if not holiday_df.empty:
         merged_df = merged_df.join(holiday_df, how="left")
-        merged_df["is_public_holiday"] = merged_df["is_public_holiday"].fillna(0).astype(int)
-    else: # Ensure is_public_holiday exists
-         merged_df["is_public_holiday"] = 0
-
+        merged_df["is_public_holiday"] = (
+            merged_df["is_public_holiday"].fillna(0).astype(int)
+        )
+    else:  # Ensure is_public_holiday exists
+        merged_df["is_public_holiday"] = 0
 
     # Forward fill then backward fill weather features and holiday features
     # to handle missing values after join operations or from resampling
-    weather_cols_in_merged = [col for col in weather_df.columns if col in merged_df.columns]
+    weather_cols_in_merged = [
+        col for col in weather_df.columns if col in merged_df.columns
+    ]
     if weather_cols_in_merged:
-        merged_df[weather_cols_in_merged] = merged_df[weather_cols_in_merged].ffill().bfill()
+        merged_df[weather_cols_in_merged] = (
+            merged_df[weather_cols_in_merged].ffill().bfill()
+        )
 
-    if "is_public_holiday" in merged_df.columns: # Should always be true due to above handling
-        merged_df["is_public_holiday"] = merged_df["is_public_holiday"].ffill().bfill().astype(int)
+    if (
+        "is_public_holiday" in merged_df.columns
+    ):  # Should always be true due to above handling
+        merged_df["is_public_holiday"] = (
+            merged_df["is_public_holiday"].ffill().bfill().astype(int)
+        )
 
     return merged_df
 
+
 # --- N-BEATSx specific data preparation ---
+
 
 def create_time_features(df: pd.DataFrame) -> pd.DataFrame:
     """Creates time-based features known in the future."""
@@ -204,17 +237,18 @@ def create_time_features(df: pd.DataFrame) -> pd.DataFrame:
     is_workhour = (df_time.index.hour >= 8) & (df_time.index.hour <= 17)
     # is_not_holiday needs to be handled carefully if 'is_public_holiday' comes from external source
     # For now, let's base it on df_time's 'is_public_holiday' if present
-    is_not_holiday = 1 # Default to not a holiday
+    is_not_holiday = 1  # Default to not a holiday
     if "is_public_holiday" in df_time.columns:
-         is_not_holiday = (df_time["is_public_holiday"] == 0)
+        is_not_holiday = df_time["is_public_holiday"] == 0
     df_time["is_working_hour"] = (is_weekday & is_workhour & is_not_holiday).astype(int)
 
     return df_time
 
+
 def prepare_nbeatsx_data(
-    building_ids: List[str] = ['A', 'B', 'C', 'D'],
-    min_date: str = "2024-01-01 00:00:00", # Competition data starts earlier, but for consistency
-    max_date: str = "2025-01-31 23:00:00" # Ensure weather/calendar data covers this for future predictions
+    building_ids: List[str] = ["A", "B", "C", "D"],
+    min_date: str = "2024-01-01 00:00:00",  # Competition data starts earlier, but for consistency
+    max_date: str = "2025-01-31 23:00:00",  # Ensure weather/calendar data covers this for future predictions
 ) -> Tuple[pd.DataFrame, pd.DataFrame, List[str], List[str], List[str]]:
     """
     Prepares data for N-BEATSx model.
@@ -224,31 +258,49 @@ def prepare_nbeatsx_data(
     all_buildings_df_list = []
 
     building_data_paths = {
-        'A': BUILDING_A_DATA, 'B': BUILDING_B_DATA,
-        'C': BUILDING_C_DATA, 'D': BUILDING_D_DATA
+        "A": BUILDING_A_DATA,
+        "B": BUILDING_B_DATA,
+        "C": BUILDING_C_DATA,
+        "D": BUILDING_D_DATA,
     }
 
     # Load common weather and holiday data once
     # Ensure date range for weather/holidays covers training and forecast horizon
-    full_date_range_index = pd.date_range(start=min_date, end=max_date, freq='h', name='ds')
+    full_date_range_index = pd.date_range(
+        start=min_date, end=max_date, freq="h", name="ds"
+    )
 
-    weather_df_full_range = load_weather_data(AIR_TEMP_PATH, HUMIDITY_PATH, INSOLATION_PATH)
+    weather_df_full_range = load_weather_data(
+        AIR_TEMP_PATH, HUMIDITY_PATH, INSOLATION_PATH
+    )
     if weather_df_full_range.empty:
         # Create an empty df with full range if weather loading failed but columns are known
-        weather_df_full_range = pd.DataFrame(index=full_date_range_index,
-                                             columns=["temperature", "humidity", "global_solar_rad", "direct_solar_rad", "diffuse_solar_rad"])
+        weather_df_full_range = pd.DataFrame(
+            index=full_date_range_index,
+            columns=[
+                "temperature",
+                "humidity",
+                "global_solar_rad",
+                "direct_solar_rad",
+                "diffuse_solar_rad",
+            ],
+        )
     else:
         weather_df_full_range = weather_df_full_range.reindex(full_date_range_index)
 
-
     holiday_df_full_range = load_holiday_data(HOLIDAYS_PATH)
     if holiday_df_full_range.empty:
-        holiday_df_full_range = pd.DataFrame(index=full_date_range_index, columns=['is_public_holiday'])
-        holiday_df_full_range['is_public_holiday'] = 0 # Assume no holidays if file not found
+        holiday_df_full_range = pd.DataFrame(
+            index=full_date_range_index, columns=["is_public_holiday"]
+        )
+        holiday_df_full_range["is_public_holiday"] = (
+            0  # Assume no holidays if file not found
+        )
     else:
         holiday_df_full_range = holiday_df_full_range.reindex(full_date_range_index)
-        holiday_df_full_range['is_public_holiday'] = holiday_df_full_range['is_public_holiday'].fillna(0)
-
+        holiday_df_full_range["is_public_holiday"] = holiday_df_full_range[
+            "is_public_holiday"
+        ].fillna(0)
 
     for building_id in building_ids:
         print(f"Processing data for Building {building_id}...")
@@ -257,14 +309,18 @@ def prepare_nbeatsx_data(
         # Merge this specific building's data with the common full-range weather/holiday data
         # The `merge_data` function will align on the weather_df's index (which is full_date_range_index)
         # and left-join cooling load.
-        df_merged_building = merge_data(building_cooling_df, weather_df_full_range.copy(), holiday_df_full_range.copy())
+        df_merged_building = merge_data(
+            building_cooling_df,
+            weather_df_full_range.copy(),
+            holiday_df_full_range.copy(),
+        )
 
-        df_merged_building.index.name = 'ds' # NeuralForecast expects 'ds'
+        df_merged_building.index.name = "ds"  # NeuralForecast expects 'ds'
         df_merged_building = df_merged_building.reset_index()
-        df_merged_building['unique_id'] = building_id
+        df_merged_building["unique_id"] = building_id
 
         # Rename target column to 'y'
-        df_merged_building = df_merged_building.rename(columns={TARGET_COL: 'y'})
+        df_merged_building = df_merged_building.rename(columns={TARGET_COL: "y"})
 
         all_buildings_df_list.append(df_merged_building)
 
@@ -276,30 +332,50 @@ def prepare_nbeatsx_data(
 
     # Create time features on the combined dataframe
     # Set 'ds' as index for create_time_features, then reset
-    final_df = final_df.set_index('ds')
+    final_df = final_df.set_index("ds")
     final_df = create_time_features(final_df)
     final_df = final_df.reset_index()
 
     # Define feature lists
     # Weather columns are known future exogenous if forecasts are used
-    weather_cols = ["temperature", "humidity", "global_solar_rad", "direct_solar_rad", "diffuse_solar_rad"]
+    weather_cols = [
+        "temperature",
+        "humidity",
+        "global_solar_rad",
+        "direct_solar_rad",
+        "diffuse_solar_rad",
+    ]
     # Time features are known future exogenous
     time_cols = [
-        "hour_of_day", "day_of_week", "month", "day_of_year", "is_weekend",
-        "hour_sin", "hour_cos", "month_sin", "month_cos", "is_working_hour"
+        "hour_of_day",
+        "day_of_week",
+        "month",
+        "day_of_year",
+        "is_weekend",
+        "hour_sin",
+        "hour_cos",
+        "month_sin",
+        "month_cos",
+        "is_working_hour",
     ]
     # Holiday feature is known future exogenous
     holiday_cols = ["is_public_holiday"]
 
     futr_exog_list = weather_cols + time_cols + holiday_cols
-    hist_exog_list: List[str] = [] # No purely historical exogenous features identified for now
-    stat_exog_list: List[str] = ['unique_id_cat'] # For building ID as a static categorical
+    hist_exog_list: List[
+        str
+    ] = []  # No purely historical exogenous features identified for now
+    stat_exog_list: List[str] = [
+        "unique_id_cat"
+    ]  # For building ID as a static categorical
 
     # Ensure all exogenous columns exist, fill with 0 or appropriate default if missing
     for col in futr_exog_list:
         if col not in final_df.columns:
-            final_df[col] = 0 # Or np.nan then fill, depending on expected behavior
-            print(f"Warning: Future exogenous column {col} not found. Added with default value 0.")
+            final_df[col] = 0  # Or np.nan then fill, depending on expected behavior
+            print(
+                f"Warning: Future exogenous column {col} not found. Added with default value 0."
+            )
 
     # Prepare static features DataFrame
     # 'unique_id' is already present, we might need to convert it to categorical for NBEATSx
@@ -307,12 +383,16 @@ def prepare_nbeatsx_data(
     # For now, let's assume NBEATSx can use a numerical representation or we map it.
     # The example `AirPassengersStatic` implies it can take string unique_id and features.
     # Let's create a categorical version of unique_id for safety.
-    final_df['unique_id_cat'] = final_df['unique_id'].astype('category').cat.codes
-    static_features_df = final_df[['unique_id', 'unique_id_cat']].drop_duplicates().reset_index(drop=True)
+    final_df["unique_id_cat"] = final_df["unique_id"].astype("category").cat.codes
+    static_features_df = (
+        final_df[["unique_id", "unique_id_cat"]]
+        .drop_duplicates()
+        .reset_index(drop=True)
+    )
 
     # Select necessary columns for the main DataFrame
     # 'unique_id', 'ds', 'y', and all futr_exog_list columns
-    cols_to_keep = ['unique_id', 'ds', 'y'] + futr_exog_list
+    cols_to_keep = ["unique_id", "ds", "y"] + futr_exog_list
     # Add hist_exog_list if any, and unique_id_cat for merging static features if needed by model
     # cols_to_keep += hist_exog_list
     # cols_to_keep.append('unique_id_cat') # Not strictly needed in main df if static_df is used correctly
@@ -320,10 +400,10 @@ def prepare_nbeatsx_data(
     final_df = final_df[cols_to_keep]
 
     # Ensure 'ds' is datetime
-    final_df['ds'] = pd.to_datetime(final_df['ds'])
+    final_df["ds"] = pd.to_datetime(final_df["ds"])
 
     # Sort by unique_id and ds, as expected by NeuralForecast
-    final_df = final_df.sort_values(['unique_id', 'ds']).reset_index(drop=True)
+    final_df = final_df.sort_values(["unique_id", "ds"]).reset_index(drop=True)
 
     print(f"Final DataFrame shape: {final_df.shape}")
     print(f"Static Features DataFrame shape: {static_features_df.shape}")
@@ -338,6 +418,7 @@ if __name__ == "__main__":
     # Adjust paths if running from a different directory than project root
     # This logic is for local testing of the script, not for the subtask execution
     import os
+
     if os.getcwd().endswith("src/nbeatsx") or os.getcwd().endswith("src\nbeatsx"):
         PROJECT_ROOT = "../.."
     elif os.getcwd().endswith("src"):
@@ -379,11 +460,10 @@ if __name__ == "__main__":
     #                   'Global Solar Radiation(watt/square meter)': [0], 'Direct Solar Radiation(watt/square meter)':[0],
     #                   'Diffuse Radiation(watt/square meter)':[0]}).to_csv(INSOLATION_PATH, index=False)
 
-
     df_main, df_static, futr_exog, hist_exog, stat_exog = prepare_nbeatsx_data(
-        building_ids=['A'], # Test with one building to speed up if files are large
+        building_ids=["A"],  # Test with one building to speed up if files are large
         min_date="2024-01-01 00:00:00",
-        max_date="2024-01-05 23:00:00" # Short period for test
+        max_date="2024-01-05 23:00:00",  # Short period for test
     )
 
     print("\n--- Output of prepare_nbeatsx_data (testing) ---")
@@ -401,19 +481,23 @@ if __name__ == "__main__":
 
     # Basic checks (more would be needed with actual data)
     if not df_main.empty:
-        assert 'unique_id' in df_main.columns
-        assert 'ds' in df_main.columns
-        assert 'y' in df_main.columns
-        assert pd.api.types.is_datetime64_any_dtype(df_main['ds'])
+        assert "unique_id" in df_main.columns
+        assert "ds" in df_main.columns
+        assert "y" in df_main.columns
+        assert pd.api.types.is_datetime64_any_dtype(df_main["ds"])
         for col in futr_exog:
-            assert col in df_main.columns, f"Future exogenous column {col} missing in main_df"
+            assert col in df_main.columns, (
+                f"Future exogenous column {col} missing in main_df"
+            )
     else:
         print("Warning: Main DataFrame is empty in test output.")
 
     if not df_static.empty:
-        assert 'unique_id' in df_static.columns
-        assert 'unique_id_cat' in df_static.columns # This is the identified static feature
-        assert stat_exog == ['unique_id_cat']
+        assert "unique_id" in df_static.columns
+        assert (
+            "unique_id_cat" in df_static.columns
+        )  # This is the identified static feature
+        assert stat_exog == ["unique_id_cat"]
     else:
         print("Warning: Static DataFrame is empty in test output.")
 
