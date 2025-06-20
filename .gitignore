@@ -7,3 +7,5 @@ results/
 results/nbeatsx_pooled/
 *.log
 .notes
+lightning_logs/
+__pycache__/
