@@ -304,8 +304,10 @@ def create_combined_plot(historical_data_dict, predictions_dict, save_path=None)
 
 
 def only_plot_predictions():
-    test_csv_path = "results/test_timegpt_with_exo.csv"
-    test_csv_path2 = "results/test_timegpt_tailung.csv"
+    test_csv_path = "results/test_lightgbm.csv"
+    test_csv_path2 = "results/test_lightgbm2.csv"
+    label1 = "LightGBM (King's Park)"
+    label2 = "LightGBM (Sha Tin)"
 
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")
@@ -341,7 +343,7 @@ def only_plot_predictions():
                 pred_data["predicted_load"],
                 color=csv1_color,
                 linewidth=2,
-                label="Predictions (King's Park)",
+                label=label1,
                 alpha=0.9,
             )
 
@@ -352,7 +354,7 @@ def only_plot_predictions():
                 pred_data2["predicted_load"],
                 color=csv2_color,
                 linewidth=2,
-                label="Predictions (Tai Lung)",
+                label=label2,
                 alpha=0.9,
             )
 
