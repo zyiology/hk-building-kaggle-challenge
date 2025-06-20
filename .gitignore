@@ -4,5 +4,6 @@
 *.png
 data/
 results/
+results/nbeatsx_pooled/
 *.log
 .notes
