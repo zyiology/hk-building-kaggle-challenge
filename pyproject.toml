@@ -18,6 +18,7 @@ dependencies = [
     "torchvision>=0.21.0",
     "xgboost>=3.0.2",
     "lightgbm",
+    "neuralforecast[auto]>=0.7.6",
 ]
 
 [[tool.uv.index]]
