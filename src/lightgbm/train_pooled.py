@@ -1,5 +1,5 @@
 """
-Orchestration script for XGBoost-based cooling load forecasting for the specified Building.
+Orchestration script for LightGBM-based cooling load forecasting for the specified Building.
 """
 
 import logging
@@ -19,7 +19,7 @@ BUILDING_B_DATA = "data/cooling_load_calculated/Building_B_summary_table.csv"
 BUILDING_C_DATA = "data/cooling_load_calculated/Building_C_summary_table.csv"
 BUILDING_D_DATA = "data/cooling_load_calculated/Building_D_summary_table.csv"
 
-MODEL_DIR = "results/xgboost_pooled/"
+MODEL_DIR = "results/lightgbm_pooled/"
 BASE_MODEL_PATH = os.path.join(MODEL_DIR, "base_model.json")
 MODEL_C_FINETUNED_PATH = os.path.join(MODEL_DIR, "model_c_finetuned.json")
 MODEL_D_FINETUNED_PATH = os.path.join(MODEL_DIR, "model_d_finetuned.json")
@@ -30,14 +30,6 @@ ALL_PREDICTIONS_PATH = os.path.join(MODEL_DIR, "all_buildings_predictions.csv")
 TARGET_COL = "total_cooling_load"
 
 logger = logging.getLogger(__name__)
-
-# Global variables for model paths - will be updated in main()
-MODEL_DIR = "results/xgboost_pooled/"  # Default, will be changed by model_type
-BASE_MODEL_PATH = ""
-MODEL_C_FINETUNED_PATH = ""
-MODEL_D_FINETUNED_PATH = ""
-ALL_PREDICTIONS_PATH = ""
-SUBMISSION_FILE_PATH = "test.csv"  # Deliverable, name is fixed
 
 
 def ensure_dir(directory):
@@ -66,11 +58,10 @@ def predict_walk_forward(
     feature_columns,
     weather_cols,
     holiday_col,
-    building_id_target_dtype,
-    model_type="xgboost",  # Added model_type argument
+    train_dtypes=None,
 ):
     logger.info(
-        f"Starting walk-forward prediction for building {building_id} for {n_periods} periods using {model_type}."
+        f"Starting walk-forward prediction for building {building_id} for {n_periods} periods."
     )
 
     # find the last timestamp for which cooling_load is not NaN
@@ -185,31 +176,33 @@ def predict_walk_forward(
         # Extract the last row (the one to predict)
         X_pred = features_all.iloc[[-1]].drop(target_col, errors="ignore")
         X_pred["building_id"] = building_id
-        X_pred["building_id"] = X_pred["building_id"].astype("category")
 
         X_pred = X_pred.reindex(columns=feature_columns, fill_value=0)
-        if "building_id" in X_pred.columns and building_id_target_dtype:
-            if building_id_target_dtype.name != "category":
-                X_pred["building_id"] = X_pred["building_id"].astype("category")
+        if train_dtypes:
+            for col, dtype in train_dtypes.items():
+                if col in X_pred.columns:
+                    try:
+                        X_pred[col] = X_pred[col].astype(dtype)
+                    except Exception as e:
+                        logger.warning(
+                            f"Could not cast X_pred column {col} to dtype {dtype}: {e}"
+                        )
 
         if i == 0:
             logger.info(f"X_pred for first step:\n{X_pred.to_string()}")
             logger.info(f"X_pred dtypes:\n{X_pred.dtypes.to_dict()}")
 
-        if model_type == "lightgbm":
-            # LightGBM can use DataFrame directly.
-            # Categorical features should be pd.CategoricalDtype in X_pred.
-            # If early stopping was used, num_iteration=model.best_iteration should be used.
-            if (
-                hasattr(model, "best_iteration")
-                and model.best_iteration is not None
-                and model.best_iteration > 0
-            ):
-                prediction = model.predict(X_pred, num_iteration=model.best_iteration)
-            else:
-                prediction = model.predict(X_pred)
+        # LightGBM can use DataFrame directly.
+        # Categorical features should be pd.CategoricalDtype in X_pred.
+        # If early stopping was used, num_iteration=model.best_iteration should be used.
+        if (
+            hasattr(model, "best_iteration")
+            and model.best_iteration is not None
+            and model.best_iteration > 0
+        ):
+            prediction = model.predict(X_pred, num_iteration=model.best_iteration)
         else:
-            raise ValueError(f"Unsupported model_type: {model_type}")
+            prediction = model.predict(X_pred)
 
         prediction_value = prediction[0]
 
@@ -377,6 +370,30 @@ def main(args):
     X_c = X_c.reindex(columns=common_model_features, fill_value=0)
     X_d = X_d.reindex(columns=common_model_features, fill_value=0)
 
+    # Combine all datasets to get comprehensive dtypes including all categorical levels
+    X_all_combined = pd.concat([X_ab, X_c, X_d], ignore_index=True)
+    X_all_combined["building_id"] = X_all_combined["building_id"].astype("category")
+    train_dtypes = X_all_combined.dtypes.to_dict()
+
+    # set train_dtypes for X_ab, X_c, X_d
+    def set_dtype_for_df(df, dtypes):
+        for col, dtype in dtypes.items():
+            if col in df.columns:
+                try:
+                    df[col] = df[col].astype(dtype)
+                except Exception as e:
+                    logger.warning(f"Could not cast column {col} to dtype {dtype}: {e}")
+        return df
+
+    X_ab = set_dtype_for_df(X_ab, train_dtypes)
+    X_c = set_dtype_for_df(X_c, train_dtypes)
+    X_d = set_dtype_for_df(X_d, train_dtypes)
+
+    print(f"X_ab dtypes:\n{X_ab.dtypes.to_dict()}")
+    print(f"X_c dtypes:\n{X_c.dtypes.to_dict()}")
+    print(f"X_d dtypes:\n{X_d.dtypes.to_dict()}")
+    pass
+
     logger.info("Phase 2: Base Model Training (A+B)")
     # Train on all A+B data (no holdout/validation split)
     X_train_ab = X_ab.copy()
@@ -388,14 +405,11 @@ def main(args):
 
     # tscv = TimeSeriesSplit(n_splits=args.tune_splits, test_size=args.tune_val_days * 24)
 
-    building_id_dtype_for_pred = None
     if "building_id" in X_train_ab.columns:
         if X_train_ab["building_id"].dtype.name != "category":
             logger.warning(
                 "'building_id' column in X_train_ab is not categorical. XGBoost's enable_categorical might not work as expected for this feature."
             )
-        else:
-            building_id_dtype_for_pred = X_train_ab["building_id"].dtype
     else:
         logger.warning("'building_id' column not found in X_train_ab.")
 
@@ -518,7 +532,7 @@ def main(args):
     base_model.save_model(BASE_MODEL_PATH)  # LightGBM saves as .txt
     logger.info(f"Base model saved to {BASE_MODEL_PATH}")
 
-    # Get feature importance (using 'gain' for XGBoost, 'gain' or 'split' for LightGBM)
+    # Get feature importance ('gain' or 'split' for LightGBM)
 
     # LightGBM's feature_importance() returns an array. Need to match with feature names.
     # Default importance type is 'split'. Use 'gain' for consistency if available.
@@ -646,7 +660,7 @@ def main(args):
         common_model_features,
         weather_cols_for_ffill,
         holiday_col_for_ffill,
-        building_id_dtype_for_pred,
+        train_dtypes=train_dtypes,
     )
     all_building_predictions.extend(preds_a)
 
@@ -663,7 +677,7 @@ def main(args):
         common_model_features,
         weather_cols_for_ffill,
         holiday_col_for_ffill,
-        building_id_dtype_for_pred,
+        train_dtypes=train_dtypes,
     )
     all_building_predictions.extend(preds_b)
 
@@ -678,7 +692,7 @@ def main(args):
         common_model_features,
         weather_cols_for_ffill,
         holiday_col_for_ffill,
-        building_id_dtype_for_pred,
+        train_dtypes=train_dtypes,
     )
     all_building_predictions.extend(preds_c)
 
@@ -693,7 +707,7 @@ def main(args):
         common_model_features,
         weather_cols_for_ffill,
         holiday_col_for_ffill,
-        building_id_dtype_for_pred,
+        train_dtypes=train_dtypes,
     )
     all_building_predictions.extend(preds_d)
 
