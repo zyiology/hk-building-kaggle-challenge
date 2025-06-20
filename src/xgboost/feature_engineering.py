@@ -142,6 +142,11 @@ def engineer_features(
         if humidity_col not in weather_features_to_lag:  # ensure not added twice
             weather_features_to_lag.append(humidity_col)
 
+        if "is_working_hour" in df_eng.columns:
+            df_eng[f"{humidity_col}_x_is_working_hour"] = (
+                df_eng[humidity_col] * df_eng["is_working_hour"]
+            )
+
     if diffuse_solar_col and diffuse_solar_col in df_eng.columns:
         if diffuse_solar_col not in weather_features_to_lag:
             weather_features_to_lag.append(diffuse_solar_col)
@@ -149,6 +154,31 @@ def engineer_features(
 
         df_eng[f"{diffuse_solar_col}_x_hour_sin"] = (
             df_eng[diffuse_solar_col] * df_eng["hour_sin"]
+        )
+
+        if "is_working_hour" in df_eng.columns:
+            df_eng[f"{diffuse_solar_col}_x_is_working_hour"] = (
+                df_eng[diffuse_solar_col] * df_eng["is_working_hour"]
+            )
+
+    if global_solar_col and global_solar_col in df_eng.columns:
+        if global_solar_col not in weather_features_to_lag:
+            weather_features_to_lag.append(global_solar_col)
+        df_eng[f"{global_solar_col}_sq"] = df_eng[global_solar_col] ** 2
+
+        # Interaction with hour of day
+        df_eng[f"{global_solar_col}_x_hour_sin"] = (
+            df_eng[global_solar_col] * df_eng["hour_sin"]
+        )
+
+    if direct_solar_col and direct_solar_col in df_eng.columns:
+        if direct_solar_col not in weather_features_to_lag:
+            weather_features_to_lag.append(direct_solar_col)
+        df_eng[f"{direct_solar_col}_sq"] = df_eng[direct_solar_col] ** 2
+
+        # Interaction with hour of day
+        df_eng[f"{direct_solar_col}_x_hour_sin"] = (
+            df_eng[direct_solar_col] * df_eng["hour_sin"]
         )
 
     # if solar_col and solar_col in df_eng.columns:
