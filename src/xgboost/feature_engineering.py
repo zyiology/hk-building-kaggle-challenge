@@ -11,8 +11,10 @@ DEFAULT_WEATHER_COL_CONFIG = {
     "global_solar_rad": "global_solar_rad",
     "direct_solar_rad": "direct_solar_rad",
     "diffuse_solar_rad": "diffuse_solar_rad",
-    "wind_direction": "wind_direction",
+    # "wind_direction": "wind_direction",
     "wind_speed": "wind_speed",
+    "rainfall_daily": "rainfall_daily",
+    "dewpoint_temp_daily": "dewpoint_temp_daily",
 }
 
 
@@ -43,8 +45,10 @@ def engineer_features(
     global_solar_col = weather_col_config.get("global_solar_rad")
     direct_solar_col = weather_col_config.get("direct_solar_rad")
     diffuse_solar_col = weather_col_config.get("diffuse_solar_rad")
-    wind_direction_col = weather_col_config.get("wind_direction")
+    # wind_direction_col = weather_col_config.get("wind_direction")
     wind_speed_col = weather_col_config.get("wind_speed")
+    rainfall_col = weather_col_config.get("rainfall_daily")
+    dewpoint_temp_col = weather_col_config.get("dewpoint_temp_daily")
 
     if not isinstance(df_eng.index, pd.DatetimeIndex):
         raise ValueError(
@@ -91,7 +95,21 @@ def engineer_features(
     target_col = "total_cooling_load"
     if target_col in df_eng.columns:
         # Lags around key periods (1h, 24h, 1 week)
-        lags = [1, 2, 3, 23, 24, 25, 47, 48, 49, 167, 168, 169]
+        lags = [
+            1,
+            2,
+            3,  # core short-term
+            24,
+            48,
+            72,
+            168,  # daily/weekly seasonality
+            41,
+            42,
+            57,
+            58,  # recurring multi-day
+            97,
+            98,
+        ]  # recurring ~4-day
         for lag in lags:
             df_eng[f"{target_col}_lag_{lag}h"] = df_eng[target_col].shift(lag)
     else:
@@ -191,6 +209,18 @@ def engineer_features(
             df_eng[f"{wind_speed_col}_x_is_working_hour"] = (
                 df_eng[wind_speed_col] * df_eng["is_working_hour"]
             )
+
+    if rainfall_col and rainfall_col in df_eng.columns:
+        if "is_working_hour" in df_eng.columns:
+            df_eng[f"{rainfall_col}_x_is_working_hour"] = (
+                df_eng[rainfall_col] * df_eng["is_working_hour"]
+            )
+
+    if dewpoint_temp_col and dewpoint_temp_col in df_eng.columns:
+        if "is_working_hour" in df_eng.columns:
+            df_eng[f"{dewpoint_temp_col}_x_is_working_hour"] = (
+                df_eng[dewpoint_temp_col] * df_eng["is_working_hour"]
+            )
     # if solar_col and solar_col in df_eng.columns:
     #     if solar_col not in weather_features_to_lag:
     #         weather_features_to_lag.append(solar_col)
@@ -224,6 +254,7 @@ def engineer_features(
         )
 
     df_eng["is_working_hour"] = df_eng["is_working_hour"].astype("category")
+    df_eng["is_public_holiday"] = df_eng["is_public_holiday"].astype("category")
 
     return df_eng
 
