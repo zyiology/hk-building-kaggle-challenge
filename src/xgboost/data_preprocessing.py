@@ -1,4 +1,5 @@
 import pandas as pd
+import numpy as np
 
 # Define file paths (assuming the script is run from the project root or paths are adjusted accordingly)
 BUILDING_A_COOLING_LOAD_PATH = (
@@ -9,17 +10,20 @@ BUILDING_B_COOLING_LOAD_PATH = (
     "data/cooling_load_calculated/Building_B_summary_table.csv"
 )
 HOLIDAYS_PATH = "data/public_holidays_calendar.csv"
+CYCLONE_PATH = "data/cyclone_data.csv"
 
 # Weather data paths
 AIR_TEMP_PATH = "data/hk_weather/air_temp_consolidated.csv"
 HUMIDITY_PATH = "data/hk_weather/humidity_consolidated.csv"
 INSOLATION_PATH = "data/hk_weather/insolation_consolidated.csv"
 WIND_PATH = "data/hk_weather/wind_consolidated.csv"
+DEWPOINT_PATH = "data/hk_weather/20250217-1027-daily_SHA_DEW_ALL.csv"
+RAINFALL_PATH = "data/hk_weather/daily_SHA_RF_ALL.csv"
 
 # Constants
-TARGET_WEATHER_STATION = (
-    "King's Park"  # Or another relevant station like 'HK Observatory'
-)
+# TARGET_WEATHER_STATION = (
+#     "King's Park"  # Or another relevant station like 'HK Observatory'
+# )
 
 
 def load_building_data(file_path):
@@ -54,6 +58,7 @@ def load_weather_data(
     temp_station="Sha Tin",
     humidity_station="Sha Tin",
     insolation_station="King's Park",
+    wind_station="Sha Tin",
 ):
     """Loads, preprocesses, and merges weather data from specified station."""
 
@@ -190,6 +195,13 @@ def load_weather_data(
                 "10-Minute Mean Speed(km/hour)": "wind_speed",
             }
         )
+        if wind_station:
+            df_wind = df_wind[df_wind["station"] == wind_station]
+        # wind_Direction screws up the mean, later add it if needed
+        df_wind = df_wind[["timestamp", "wind_speed"]].set_index("timestamp")
+
+        df_wind["wind_speed"] = df_wind["wind_speed"].astype(float)
+
         # Drop duplicate timestamps to ensure uniqueness
         if df_wind.index.duplicated().any():
             dup_count = df_wind.index.duplicated().sum()
@@ -199,13 +211,13 @@ def load_weather_data(
             df_wind = df_wind[~df_wind.index.duplicated(keep="first")]
 
         # set wind_direction to categorical type
-        df_wind["wind_direction"] = df_wind["wind_direction"].astype("category")
+        # df_wind["wind_direction"] = df_wind["wind_direction"].astype("category")
     except FileNotFoundError:
         print("Warning: Wind data file not found at wind_consolidated.csv")
         df_wind = pd.DataFrame(
             columns=[
                 "timestamp",
-                "wind_direction",
+                # "wind_direction",
                 "wind_speed",
             ]
         ).set_index("timestamp")
@@ -244,11 +256,81 @@ def load_weather_data(
     # filter out any rows before 2024-01-01
     df_weather = df_weather[df_weather.index >= "2024-01-01"]
 
+    print(df_weather.dtypes)
+
     # Resample to hourly, taking the mean
     # For solar radiation, sum might be more appropriate if original data is instantaneous,
     # but mean is used here for consistency with other weather variables as per prompt outline.
     # Max/min could also be considered for temperature.
-    df_weather_hourly = df_weather.resample("H").mean()
+    df_weather_hourly = df_weather.resample("h").mean()
+
+    # read rainfall/dewpoint data - these are daily, so we will resample them to hourly
+    try:
+        df_dewpoint = pd.read_csv(DEWPOINT_PATH, header=2)
+
+        # columns are 年/Year,月/Month,日/Day,數值/Value,數據完整性/data Completeness
+        # drop na for value
+        df_dewpoint["數值/Value"] = pd.to_numeric(
+            df_dewpoint["數值/Value"], errors="coerce"
+        )
+        df_dewpoint = df_dewpoint.dropna(subset=["數值/Value"])
+        # make year, month, day int columns
+        df_dewpoint["year"] = df_dewpoint["年/Year"].astype(int)
+        df_dewpoint["month"] = df_dewpoint["月/Month"].astype(int)
+        df_dewpoint["day"] = df_dewpoint["日/Day"].astype(int)
+        df_dewpoint["date"] = pd.to_datetime(df_dewpoint[["year", "month", "day"]])
+
+        df_dewpoint = df_dewpoint.rename(
+            columns={
+                "date": "timestamp",
+                "數值/Value": "dewpoint_temp_daily",
+            }
+        )
+        df_dewpoint = df_dewpoint[["timestamp", "dewpoint_temp_daily"]].set_index(
+            "timestamp"
+        )
+        # Resample to hourly, forward fill
+        df_dewpoint_hourly = df_dewpoint.resample("h").ffill()
+    except FileNotFoundError:
+        print(f"Warning: Dewpoint data file not found at {DEWPOINT_PATH}")
+        df_dewpoint_hourly = pd.DataFrame(
+            columns=["timestamp", "dewpoint_temp_daily"]
+        ).set_index("timestamp")
+
+    try:
+        df_rainfall = pd.read_csv(RAINFALL_PATH, header=2)
+
+        # drop na for value
+        df_rainfall["數值/Value"] = pd.to_numeric(
+            df_rainfall["數值/Value"], errors="coerce"
+        )
+        df_rainfall = df_rainfall.dropna(subset=["數值/Value"])
+
+        df_rainfall["year"] = df_rainfall["年/Year"].astype(int)
+        df_rainfall["month"] = df_rainfall["月/Month"].astype(int)
+        df_rainfall["day"] = df_rainfall["日/Day"].astype(int)
+        df_rainfall["date"] = pd.to_datetime(df_rainfall[["year", "month", "day"]])
+
+        df_rainfall = df_rainfall.rename(
+            columns={
+                "date": "timestamp",
+                "數值/Value": "rainfall_daily",
+            }
+        )
+        df_rainfall = df_rainfall[["timestamp", "rainfall_daily"]].set_index(
+            "timestamp"
+        )
+        # Resample to hourly, forward fill
+        df_rainfall_hourly = df_rainfall.resample("h").ffill()
+    except FileNotFoundError:
+        print(f"Warning: Rainfall data file not found at {RAINFALL_PATH}")
+        df_rainfall_hourly = pd.DataFrame(
+            columns=["timestamp", "rainfall_daily"]
+        ).set_index("timestamp")
+
+    # Merge dewpoint and rainfall data into the main weather DataFrame
+    df_weather_hourly = df_weather_hourly.join(df_dewpoint_hourly, how="left")
+    df_weather_hourly = df_weather_hourly.join(df_rainfall_hourly, how="left")
 
     return df_weather_hourly
 
@@ -259,14 +341,24 @@ def load_holiday_data(file_path):
     df["date"] = pd.to_datetime(df["date"])
     df = df.set_index("date")
     # Resample to hourly to match other data, forward fill holiday status
-    df_hourly = df.resample("H").ffill()
+    df_hourly = df.resample("h").ffill()
     return df_hourly[["is_public_holiday"]]
 
 
-def merge_data(cooling_df, weather_df, holiday_df):
+def load_cyclone_data(file_path):
+    df = pd.read_csv(file_path)
+    df["date"] = pd.to_datetime(df["datetime"])
+    df = df.set_index("date")
+    # Resample to hourly to match other data, forward fill cyclone status
+    df_hourly = df.resample("h").ffill()
+    return df_hourly[["is_cyclone"]]
+
+
+def merge_data(cooling_df, weather_df, holiday_df, cyclone_df):
     """Merges cooling load, weather, and holiday data."""
     merged_df = weather_df.join(cooling_df, how="left")
     merged_df = merged_df.join(holiday_df, how="left")
+    merged_df = merged_df.join(cyclone_df, how="left")
 
     # Fill NA for holiday flag (e.g., if holiday data doesn't cover full range, assume not a holiday)
     merged_df["is_public_holiday"] = (
@@ -297,8 +389,10 @@ def preprocess_data_building(building_cooling_load_path):
     print("Loading holiday data...")
     holiday_data = load_holiday_data(HOLIDAYS_PATH)
 
+    cyclone_data = load_cyclone_data(CYCLONE_PATH)
+
     print("Merging data...")
-    final_df = merge_data(cooling_load, weather_data, holiday_data)
+    final_df = merge_data(cooling_load, weather_data, holiday_data, cyclone_data)
 
     # Ensure data covers 2024 and Jan 2025 for training and potential future use
     # The competition requires prediction for Jan 2025 for Building A.
