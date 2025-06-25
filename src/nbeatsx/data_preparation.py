@@ -219,27 +219,31 @@ def merge_data(
 def create_time_features(df: pd.DataFrame) -> pd.DataFrame:
     """Creates time-based features known in the future."""
     df_time = df.copy()
-    df_time["hour_of_day"] = df_time.index.hour
-    df_time["day_of_week"] = df_time.index.dayofweek  # Monday=0, Sunday=6
-    df_time["month"] = df_time.index.month
-    df_time["day_of_year"] = df_time.index.dayofyear
-    # is_weekend: 0 for weekday, 1 for weekend
-    df_time["is_weekend"] = df_time["day_of_week"].isin([5, 6]).astype(int)
+    # df_time["hour_of_day"] = df_time.index.hour
+    # df_time["day_of_week"] = df_time.index.dayofweek  # Monday=0, Sunday=6
+    # df_time["month"] = df_time.index.month
+    # df_time["day_of_year"] = df_time.index.dayofyear
+    # # is_weekend: 0 for weekday, 1 for weekend
+    # df_time["is_weekend"] = df_time["day_of_week"].isin([5, 6]).astype(int)
 
-    # Cyclical features
-    df_time["hour_sin"] = np.sin(2 * np.pi * df_time["hour_of_day"] / 24)
-    df_time["hour_cos"] = np.cos(2 * np.pi * df_time["hour_of_day"] / 24)
-    df_time["month_sin"] = np.sin(2 * np.pi * df_time["month"] / 12)
-    df_time["month_cos"] = np.cos(2 * np.pi * df_time["month"] / 12)
+    # # Cyclical features
+    # df_time["hour_sin"] = np.sin(2 * np.pi * df_time["hour_of_day"] / 24)
+    # df_time["hour_cos"] = np.cos(2 * np.pi * df_time["hour_of_day"] / 24)
+    # df_time["month_sin"] = np.sin(2 * np.pi * df_time["month"] / 12)
+    # df_time["month_cos"] = np.cos(2 * np.pi * df_time["month"] / 12)
 
-    # Occupancy-related feature (assumes standard office hours)
-    is_weekday = ~df_time["day_of_week"].isin([5, 6])
+    # # Occupancy-related feature (assumes standard office hours)
+    is_weekday = ~df_time.index.dayofweek.isin([5, 6])
     is_workhour = (df_time.index.hour >= 8) & (df_time.index.hour <= 17)
-    # is_not_holiday needs to be handled carefully if 'is_public_holiday' comes from external source
-    # For now, let's base it on df_time's 'is_public_holiday' if present
-    is_not_holiday = 1  # Default to not a holiday
+    # # is_not_holiday needs to be handled carefully if 'is_public_holiday' comes from external source
+    # # For now, let's base it on df_time's 'is_public_holiday' if present
+    # is_not_holiday = 1  # Default to not a holiday
     if "is_public_holiday" in df_time.columns:
         is_not_holiday = df_time["is_public_holiday"] == 0
+    else:
+        raise ValueError(
+            "Column 'is_public_holiday' not found in DataFrame. Ensure holiday data is loaded."
+        )
     df_time["is_working_hour"] = (is_weekday & is_workhour & is_not_holiday).astype(int)
 
     return df_time
@@ -347,15 +351,15 @@ def prepare_nbeatsx_data(
     ]
     # Time features are known future exogenous
     time_cols = [
-        "hour_of_day",
-        "day_of_week",
-        "month",
-        "day_of_year",
-        "is_weekend",
-        "hour_sin",
-        "hour_cos",
-        "month_sin",
-        "month_cos",
+        # "hour_of_day",
+        # "day_of_week",
+        # "month",
+        # "day_of_year",
+        # "is_weekend",
+        # "hour_sin",
+        # "hour_cos",
+        # "month_sin",
+        # "month_cos",
         "is_working_hour",
     ]
     # Holiday feature is known future exogenous

@@ -16,6 +16,7 @@ from neuralforecast.losses.pytorch import (
 from neuralforecast import NeuralForecast
 from neuralforecast.models import NBEATSx
 
+
 # from neuralforecast.losses.pytorch import MAE # Default loss for NBEATSx is MAE
 from neuralforecast.tsdataset import (
     TimeSeriesDataset,
@@ -153,7 +154,7 @@ def main(args):
     # Max date for data prep needs to be the latest of these.
     # The `prepare_nbeatsx_data` will generate features up to this max_date.
     # Forecast horizon `h` is 30 days (720 hours)
-    max_data_prep_date = "2025-01-31 23:00:00"
+    max_data_prep_date = "2025-02-11 23:00:00"
 
     # Data for training base model (A+B) ends Dec 31, 2024.
     # Data for training C model ends May 31, 2024.
@@ -179,15 +180,13 @@ def main(args):
     # Common NBEATSx parameters
     forecast_horizon = args.h  # 30 days * 24 hours/day
 
-    # --- Phase 2: Pooled Model Training (Buildings A, B, C, D) ---
-    logger.info("Phase 2: Pooled Model Training (Buildings A, B, C, D)")
+    # --- Phase 2: Pooled Model Training (Buildings A, B) ---
+    logger.info("Phase 2: Pooled Model Training (Buildings A, B)")
 
     # Define training end dates for different sets of buildings
     train_end_dates = {
         "A": pd.to_datetime("2024-12-31 23:00:00"),
         "B": pd.to_datetime("2024-12-31 23:00:00"),
-        "C": pd.to_datetime("2024-05-31 23:00:00"),
-        "D": pd.to_datetime("2024-05-31 23:00:00"),
     }
 
     # Filter df_all_long to create train_df_pooled
@@ -209,7 +208,7 @@ def main(args):
             "No training data for the pooled model. Skipping pooled model training."
         )
     else:
-        logger.info(f"Training pooled model with {len(train_df_pooled)} rows for A, B, C, D.")
+        logger.info(f"Training pooled model with {len(train_df_pooled)} rows for A, B.")
         # Ensure 'y' is numeric and handle NaNs (NBEATSx might handle internal imputation for y based on scaler)
         train_df_pooled["y"] = pd.to_numeric(train_df_pooled["y"], errors="coerce")
 
@@ -251,13 +250,15 @@ def main(args):
 
         # Save the model (saves the entire NeuralForecast object, or individual models)
         # For simplicity, saving the whole object. Can also extract and save model state_dict.
-        nf_pooled.save(path=os.path.join(MODEL_DIR, POOLED_MODEL_FILENAME), overwrite=True)
+        nf_pooled.save(
+            path=os.path.join(MODEL_DIR, POOLED_MODEL_FILENAME), overwrite=True
+        )
         logger.info(
             f"Pooled N-BEATSx model saved to {os.path.join(MODEL_DIR, POOLED_MODEL_FILENAME)}"
         )
 
-# --- Phase 3: Generating predictions ---
-logger.info("Phase 3: Generating predictions")
+    # --- Phase 3: Generating predictions ---
+    logger.info("Phase 3: Generating predictions")
     all_predictions_list = []
 
     # Determine forecast start dates for each building
@@ -283,12 +284,12 @@ logger.info("Phase 3: Generating predictions")
         pd.DataFrame(
             columns=["building_id", "prediction_time", "predicted_load"]
         ).to_csv(SUBMISSION_FILE_PATH, index=False)
-        return # Or exit, depending on desired behavior
+        return  # Or exit, depending on desired behavior
 
     logger.info(f"Loading pooled model from {pooled_model_path} for all predictions.")
     nf_predict = NeuralForecast.load(path=pooled_model_path)
 
-    for building_id in ["A", "B", "C", "D"]: # Iterate through all building IDs
+    for building_id in ["A", "B", "C", "D"]:  # Iterate through all building IDs
         logger.info(
             f"Generating predictions for Building {building_id} using {POOLED_MODEL_FILENAME}"
         )
@@ -323,6 +324,9 @@ logger.info("Phase 3: Generating predictions")
             )
             continue
 
+        # drop the missing y values in df_predict_segment
+        df_predict_segment = df_predict_segment.dropna(subset=[TARGET_COL_INTERNAL])
+
         # Fill any NaNs in exogenous variables in the segment used for prediction (should be rare if data_prep is robust)
         for col in futr_exog_list + hist_exog_list:
             if (
@@ -340,16 +344,45 @@ logger.info("Phase 3: Generating predictions")
             else None
         )
 
+        # extract the relevant future exogenous features for the prediction
+        last_timestamp = df_predict_segment["ds"].max()
+        forecast_start = last_timestamp + pd.Timedelta(hours=1)
+        forecast_end = forecast_start + pd.Timedelta(hours=args.h - 1)
+        futr_df_predict = df_all_long[
+            (df_all_long["ds"] >= forecast_start)
+            & (df_all_long["ds"] <= forecast_end)
+            & (df_all_long["unique_id"] == building_id)
+        ].copy()
+
+        missing = nf_predict.get_missing_future(
+            futr_df=futr_df_predict,
+            df=df_predict_segment,
+        )
+        # if there's any missing, just add it to futr_df_predict with other columns all 0
+        if not missing.empty:
+            logger.warning(
+                f"Missing future exogenous features for building {building_id} in forecast period. Filling with zeros."
+            )
+            # TODO
+            # Fill missing future exogenous rows with zeros
+            missing_futr = missing.copy()
+            for col in futr_exog_list:
+                missing_futr[col] = 0
+            futr_df_predict = pd.concat(
+                [futr_df_predict, missing_futr], ignore_index=True
+            )
+
         try:
             # `predict` will forecast `h` steps starting from the end of the `df` provided,
             # or more precisely, it uses data up to the point of forecast for context.
             # It needs future values of futr_exog_list if they are used.
             # df_predict_segment already contains these future values.
-        # Note: The `predict` method of NeuralForecast automatically uses the latest available data in `df_predict_segment`
-        # for each `unique_id` to make forecasts. It aligns the static features as well.
+            # Note: The `predict` method of NeuralForecast automatically uses the latest available data in `df_predict_segment`
+            # for each `unique_id` to make forecasts. It aligns the static features as well.
             predictions_building = nf_predict.predict(
-            df=df_predict_segment, # This df_predict_segment is filtered for the current building_id
-            static_df=static_df_predict # This static_df_predict is filtered for the current building_id
+                df=df_predict_segment,  # This df_predict_segment is filtered for the current building_id
+                static_df=static_df_predict,  # This static_df_predict is filtered for the current building_id
+                futr_df=futr_df_predict,  # This contains future exogenous features for the forecast horizon
             )
 
             if predictions_building is not None and not predictions_building.empty:
