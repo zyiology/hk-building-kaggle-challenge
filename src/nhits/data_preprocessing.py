@@ -11,7 +11,7 @@ class MeterData:
     last_timestamp: pd.Timestamp
 
 
-WEATHER_COLUMNS_TO_USE = ["airTemperature", "dewTemperature", "windSpeed"]
+WEATHER_COLUMNS_TO_USE = ["airTemperature", "windSpeed"]  # dewTemperature
 MIN_SERIES_LENGTH = 48  # 2 * horizon from the training script
 GAP_THRESHOLD = 24  # hours
 WEATHER_GAP_INTERPOLATE_THRESHOLD = 1  # hours - interpolate gaps up to this size
