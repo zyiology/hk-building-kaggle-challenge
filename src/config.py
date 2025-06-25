@@ -5,7 +5,7 @@ from neuralforecast.losses.pytorch import MAE
 class Config:
     PROJECT_ROOT = Path(__file__).resolve().parent.parent
     print(f"Project root directory: {PROJECT_ROOT}")
-    MODEL_SAVE_PATH = PROJECT_ROOT / "nhits_model.pth"
+    MODEL_SAVE_PATH = PROJECT_ROOT / "nhits_model_NODEWPOINT"
     IDS_TO_SKIP_PATH = PROJECT_ROOT / "src" / "nhits" / "ids_to_skip.csv"
     RESULTS_DIR = PROJECT_ROOT / "results" / "figures"
     static_df_csv_path = PROJECT_ROOT / "data" / "static_df_all.csv"
@@ -23,8 +23,8 @@ class Config:
         "n_freq_downsample": [4, 2, 1],
         "learning_rate": 1e-3,
         "max_steps": 50000,
-        "val_check_steps": 1000,
-        "early_stop_patience_steps": 5,
+        "val_check_steps": 500,
+        "early_stop_patience_steps": 3,
         "loss": MAE(),
         "valid_loss": MAE(),
         "scaler_type": "robust",
@@ -33,4 +33,4 @@ class Config:
         "batch_size": 4,
     }
 
-    FORCE_OVERRIDE = False  # Set to True to force re-training of the model
+    FORCE_OVERRIDE = False
