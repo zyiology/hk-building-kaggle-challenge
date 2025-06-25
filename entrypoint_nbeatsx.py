@@ -6,6 +6,7 @@ import sys
 # Ensure src directory is in Python path if running from project root
 # This helps in locating src.nbeatsx.train_pooled
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
+
 from src.nbeatsx.train_pooled import main as main_nbeatsx
 from src.nbeatsx.train_pooled import (
     MODEL_DIR as NBEATSX_MODEL_DIR,
@@ -26,11 +27,11 @@ def parse_arguments():
     )
 
     # NBEATSx model arguments
-    parser.add_argument("--h", type=int, default=30 * 24, help="Forecast horizon.")
+    parser.add_argument("--h", type=int, default=41 * 24, help="Forecast horizon.")
     parser.add_argument(
         "--input_size",
         type=int,
-        default=2 * 30 * 24,  # Defaulting to 2 * horizon
+        default=2 * 41 * 24,  # Defaulting to 2 * horizon
         help="Lookback window size (autoregressive input).",
     )
     parser.add_argument(
