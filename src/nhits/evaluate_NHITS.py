@@ -42,7 +42,7 @@ def evaluate_model_on_set(
 
     # check for any missing
     missing = nf_model.get_missing_future(futr_df=ground_truth_df, df=history_df)
-    if missing is not None:
+    if missing is not None and not missing.empty:
         logger.warning(
             f"Missing future exogenous data for {set_name}: {missing}. "
             "This may affect predictions."
@@ -167,7 +167,7 @@ def evaluate_model_on_kaggle():
 
         df["unique_id"] = building_id
         df = df[
-            ["unique_id", "ds", "airTemperature", "dewTemperature", "windSpeed", "y"]
+            ["unique_id", "ds", "airTemperature", "windSpeed", "y"]  # "dewTemperature"
         ]
         return df
 
@@ -178,8 +178,13 @@ def evaluate_model_on_kaggle():
     df_d = process_df_for_nhits(df_d_raw, "building_d")
 
     # split df_a into df and futr_df
-    df_a_past = df_a[df_a["ds"] < "2025-01-01 00:00:00"]
-    df_a_futr = df_a[df_a["ds"] >= "2025-01-01 00:00:00"]
+    # df_a_past = df_a[df_a["ds"] < "2025-01-01 00:00:00"]
+    # df_a_futr = df_a[df_a["ds"] >= "2025-01-01 00:00:00"]
+    df_a_past = df_a[df_a["ds"] < "2024-12-01"]
+    df_a_futr = df_a[df_a["ds"] >= "2024-12-01"]
+
+    # forward fill any nan y values in df_a_past
+    df_a_past["y"] = df_a_past["y"].ffill()
 
     # load csv pandas
     static_df_ref = pd.read_csv(Config.static_df_csv_path, nrows=0)
@@ -213,12 +218,23 @@ def evaluate_model_on_kaggle():
     print(f"static_df:\n{static_df.head()}")
 
     # load model from file
-    nf_model = NeuralForecast.load(Config.MODEL_SAVE_PATH)
-    predictions = nf_model.predict(df=df_a_past, futr_df=df_a_futr, static_df=static_df)
+    nf_model = NeuralForecast.load(Config.MODEL_SAVE_PATH.__str__())
 
-    if not isinstance(predictions, pd.DataFrame):
-        raise ValueError(
-            "Predictions are not a pandas DataFrame and could not be converted."
+    eval_df_A, mae_A = evaluate_model_on_set(
+        nf_model=nf_model,
+        static_df=static_df,
+        ground_truth_df=df_a_futr,  # e.g. test_df or generalization_test_df
+        set_name="Building A Future",
+        history_df=df_a_past,  # e.g. generalization_train_df
+    )
+
+    if not eval_df_A.empty:
+        plot_forecasts_for_meter(
+            history_data=df_a_past,
+            eval_data=eval_df_A,
+            meter_id="building_a",
+            output_dir=Config.RESULTS_DIR / "building_a",
+            plot_title_prefix="Building A Forecast",
         )
 
 
