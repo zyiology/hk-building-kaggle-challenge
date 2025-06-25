@@ -2,6 +2,7 @@ import pandas as pd
 from dataclasses import dataclass
 import os
 import logging
+from src.config import Config
 
 
 @dataclass
@@ -11,13 +12,86 @@ class MeterData:
     last_timestamp: pd.Timestamp
 
 
-WEATHER_COLUMNS_TO_USE = ["airTemperature", "windSpeed"]  # dewTemperature
 MIN_SERIES_LENGTH = 48  # 2 * horizon from the training script
 GAP_THRESHOLD = 24  # hours
 WEATHER_GAP_INTERPOLATE_THRESHOLD = 1  # hours - interpolate gaps up to this size
 WEATHER_GAP_WARNING_THRESHOLD = 2  # hours - warn about gaps larger than this
+MAX_INTERNAL_ZEROS = 7 * 24  # hours
+MIN_DURATION_DAYS = 365  # days
 
 logger = logging.getLogger(__name__)
+
+
+def filter_series_by_data_quality(
+    df: pd.DataFrame, max_internal_zeros: int, min_duration_days: int
+) -> pd.DataFrame:
+    """
+    Filters time series based on data quality rules:
+    1. Trims leading and trailing zeros.
+    2. Removes series with long consecutive internal zeros.
+    3. Removes series that are shorter than a minimum duration after trimming.
+    """
+    processed_groups = []
+    initial_series_count = df["unique_id"].nunique()
+
+    # Sort by unique_id and timestamp to ensure correct processing
+    df = df.sort_values(["unique_id", "ds"])
+
+    for unique_id, group in df.groupby("unique_id"):
+        # Find indices of non-zero values (use a small epsilon for float comparison)
+        non_zero_indices = group.index[group["y"] > 1e-6]
+
+        if non_zero_indices.empty:
+            logger.debug(f"Discarding {unique_id}: series contains only zeros.")
+            continue
+
+        # 1. Trim leading/trailing zeros
+        first_valid_index = non_zero_indices[0]
+        last_valid_index = non_zero_indices[-1]
+        trimmed_group = group.loc[first_valid_index:last_valid_index].copy()
+
+        # 2. Check for long internal zero stretches
+        is_zero = trimmed_group["y"] < 1e-6
+        # A block counter for consecutive values.
+        # It increments every time the value changes from zero to non-zero or vice-versa.
+        zero_change_blocks = (is_zero != is_zero.shift()).cumsum()
+
+        # Calculate the size of each block
+        block_sizes = trimmed_group.groupby(zero_change_blocks)["y"].transform("size")
+
+        # Find the maximum size among blocks of zeros
+        max_consecutive_zeros = 0
+        if is_zero.any():
+            max_consecutive_zeros = block_sizes[is_zero].max()
+
+        if max_consecutive_zeros > max_internal_zeros:
+            logger.debug(
+                f"Discarding {unique_id}: found internal zero stretch of size "
+                f"{max_consecutive_zeros} > {max_internal_zeros}."
+            )
+            continue
+
+        # 3. Check duration
+        duration = trimmed_group["ds"].max() - trimmed_group["ds"].min()
+        if duration < pd.Timedelta(days=min_duration_days):
+            logger.debug(
+                f"Discarding {unique_id}: data duration {duration} is less than {min_duration_days} days."
+            )
+            continue
+
+        processed_groups.append(trimmed_group)
+
+    if not processed_groups:
+        logger.warning("No series passed the quality filters.")
+        return pd.DataFrame(columns=df.columns)
+
+    result_df = pd.concat(processed_groups)
+    final_series_count = result_df["unique_id"].nunique()
+    logger.info(
+        f"Kept {final_series_count}/{initial_series_count} series after quality filtering."
+    )
+
+    return result_df
 
 
 def split_series_at_gaps(
@@ -108,7 +182,7 @@ def handle_weather_missing_timestamps(weather_df: pd.DataFrame) -> pd.DataFrame:
         )
 
         # Identify gaps
-        missing_mask = merged_site_df[WEATHER_COLUMNS_TO_USE].isna().all(axis=1)
+        missing_mask = merged_site_df[Config.WEATHER_COLUMNS_TO_USE].isna().all(axis=1)
 
         if missing_mask.any():
             # Find consecutive gaps
@@ -134,7 +208,7 @@ def handle_weather_missing_timestamps(weather_df: pd.DataFrame) -> pd.DataFrame:
                     )
 
         # Interpolate small gaps only
-        for col in WEATHER_COLUMNS_TO_USE:
+        for col in Config.WEATHER_COLUMNS_TO_USE:
             # Use pandas interpolate with limit to only fill small gaps
             merged_site_df[col] = merged_site_df[col].interpolate(
                 method="linear",
@@ -150,8 +224,8 @@ def handle_weather_missing_timestamps(weather_df: pd.DataFrame) -> pd.DataFrame:
     result_df = pd.concat(processed_dfs, ignore_index=True)
 
     # Log final statistics
-    remaining_missing = result_df[WEATHER_COLUMNS_TO_USE].isna().sum().sum()
-    total_values = len(result_df) * len(WEATHER_COLUMNS_TO_USE)
+    remaining_missing = result_df[Config.WEATHER_COLUMNS_TO_USE].isna().sum().sum()
+    total_values = len(result_df) * len(Config.WEATHER_COLUMNS_TO_USE)
     logger.info(
         f"Weather data processing complete. Remaining missing values: {remaining_missing}/{total_values} "
         f"({remaining_missing / total_values * 100:.2f}%)"
@@ -160,10 +234,13 @@ def handle_weather_missing_timestamps(weather_df: pd.DataFrame) -> pd.DataFrame:
     return result_df
 
 
+FORCE_OVERRIDE = False
+
+
 def main():
     long_df_file = "data/bdg2/chilledwater_long_cleaned.csv"
 
-    if not os.path.exists(long_df_file):
+    if FORCE_OVERRIDE or not os.path.exists(long_df_file):
         # Load chilled water data
         chilled_water_path = "data/bdg2/chilledwater_cleaned.csv"
         chilled_water_df = pd.read_csv(chilled_water_path, parse_dates=["timestamp"])
@@ -249,6 +326,17 @@ def main():
             f"{chilled_water_long_df['y'].isna().sum()}"
         )
 
+        # Filter series by data quality
+        chilled_water_long_df = filter_series_by_data_quality(
+            chilled_water_long_df,
+            max_internal_zeros=MAX_INTERNAL_ZEROS,
+            min_duration_days=MIN_DURATION_DAYS,
+        )
+        logger.info(
+            "Number of rows after filtering by data quality: "
+            f"{len(chilled_water_long_df)}"
+        )
+
         # Parse the site_id and site_type using str.extract with regex
         chilled_water_long_df[["site_id", "site_type"]] = chilled_water_long_df[
             "unique_id"
@@ -269,15 +357,15 @@ def main():
     weather_df.rename(columns={"timestamp": "ds"}, inplace=True)
 
     # Filter weather data to only include relevant columns
-    weather_df = weather_df[["ds", "site_id"] + WEATHER_COLUMNS_TO_USE]
+    weather_df = weather_df[["ds", "site_id"] + Config.WEATHER_COLUMNS_TO_USE]
 
     # Handle missing timestamps in weather data
     logger.info("Processing weather data for missing timestamps...")
     weather_df = handle_weather_missing_timestamps(weather_df)
 
     # forward fill remaining NaNs in weather data
-    weather_df[WEATHER_COLUMNS_TO_USE] = weather_df.groupby("site_id")[
-        WEATHER_COLUMNS_TO_USE
+    weather_df[Config.WEATHER_COLUMNS_TO_USE] = weather_df.groupby("site_id")[
+        Config.WEATHER_COLUMNS_TO_USE
     ].ffill()
 
     logger.info(
@@ -299,4 +387,17 @@ def main():
 
 
 if __name__ == "__main__":
+    log_filepath = (
+        f"logs/train_nhits_{pd.Timestamp.now().strftime('%Y%m%d_%H%M%S')}.log"
+    )
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s - %(levelname)s - %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+        handlers=[
+            logging.FileHandler(log_filepath),
+            logging.StreamHandler(),
+        ],
+    )
     main()

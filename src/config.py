@@ -23,14 +23,21 @@ class Config:
         "n_freq_downsample": [4, 2, 1],
         "learning_rate": 1e-3,
         "max_steps": 50000,
-        "val_check_steps": 500,
-        "early_stop_patience_steps": 3,
+        # val_check_steps is the number of training steps (batches) between validation runs.
+        # If you want to validate at the end of each epoch, you should calculate the number of
+        # steps per epoch (total_samples / batch_size) and set it here.
+        # A fixed value might not correspond to a full epoch if data changes.
+        "val_check_steps": 58,
+        "early_stop_patience_steps": 10,  # Increased from 3
         "loss": MAE(),
         "valid_loss": MAE(),
         "scaler_type": "robust",
         "random_seed": 42,
         "accelerator": "gpu",
-        "batch_size": 4,
+        "devices": 2,  # Specify the number of GPUs to use
+        "batch_size": 16,  # This will be per-GPU, for an effective batch size of 32
     }
 
     FORCE_OVERRIDE = False
+
+    WEATHER_COLUMNS_TO_USE = ["airTemperature", "windSpeed"]  # , "dewTemperature"
