@@ -159,10 +159,12 @@ def evaluate_model_on_kaggle():
                 "temperature": "airTemperature",
                 "dewpoint_temp_daily": "dewTemperature",
                 "wind_speed": "windSpeed",
-                "timestamp": "ds",
                 "total_cooling_load": "y",
             }
         )
+        df.index.name = "ds"  # Set index name to 'ds' for NHITS
+        df = df.reset_index()
+
         df["unique_id"] = building_id
         df = df[
             ["unique_id", "ds", "airTemperature", "dewTemperature", "windSpeed", "y"]
@@ -170,6 +172,7 @@ def evaluate_model_on_kaggle():
         return df
 
     df_a = process_df_for_nhits(df_a_raw, "building_a")
+    print(f"df_a dtypes: {df_a.dtypes}")
     df_b = process_df_for_nhits(df_b_raw, "building_b")
     df_c = process_df_for_nhits(df_c_raw, "building_c")
     df_d = process_df_for_nhits(df_d_raw, "building_d")
@@ -178,15 +181,40 @@ def evaluate_model_on_kaggle():
     df_a_past = df_a[df_a["ds"] < "2025-01-01 00:00:00"]
     df_a_futr = df_a[df_a["ds"] >= "2025-01-01 00:00:00"]
 
-    # static_df
+    # load csv pandas
+    static_df_ref = pd.read_csv(Config.static_df_csv_path, nrows=0)
+
+    static_df = pd.DataFrame(
+        [
+            {
+                "unique_id": "building_a",
+                "office": 1,
+            },
+            {
+                "unique_id": "building_b",
+                "office": 1,
+            },
+            {
+                "unique_id": "building_c",
+                "office": 1,
+            },
+            {
+                "unique_id": "building_d",
+                "office": 1,
+            },
+        ]
+    )
+
+    static_df = static_df.reindex(
+        columns=static_df_ref.columns,  # Ensure static_df has the same columns as static_df_ref
+        fill_value=0,  # Fill missing columns with 0
+    )
+
+    print(f"static_df:\n{static_df.head()}")
 
     # load model from file
     nf_model = NeuralForecast.load(Config.MODEL_SAVE_PATH)
-    predictions = nf_model.predict(
-        df=df_a_past,
-        futr_df=df_a_futr,
-        static_df=pd.DataFrame(),  # No static data for this example
-    )
+    predictions = nf_model.predict(df=df_a_past, futr_df=df_a_futr, static_df=static_df)
 
     if not isinstance(predictions, pd.DataFrame):
         raise ValueError(

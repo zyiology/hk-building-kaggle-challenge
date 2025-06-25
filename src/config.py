@@ -8,6 +8,7 @@ class Config:
     MODEL_SAVE_PATH = PROJECT_ROOT / "nhits_model.pth"
     IDS_TO_SKIP_PATH = PROJECT_ROOT / "src" / "nhits" / "ids_to_skip.csv"
     RESULTS_DIR = PROJECT_ROOT / "results" / "figures"
+    static_df_csv_path = PROJECT_ROOT / "data" / "static_df_all.csv"
 
     # Forecasting Parameters
     HORIZON = 24 * 30  # Forecasting horizon (e.g., 30 days of hourly data)

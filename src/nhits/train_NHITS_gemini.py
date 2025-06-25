@@ -338,6 +338,9 @@ def main():
         str(Config.MODEL_SAVE_PATH), overwrite=True
     )  # Ensure path is string for older versions
 
+    # save columns of static_df_all for future reference
+    static_df_all.to_csv(Config.static_df_csv_path)
+
     # 6. Plot results for the main test set
     if not eval_df_test.empty:
         logger.info("Plotting results for the main test set...")
