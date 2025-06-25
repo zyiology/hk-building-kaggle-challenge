@@ -38,7 +38,7 @@ def evaluate_model_on_set(
     if set(relevant_ids) != set(history_df["unique_id"].unique()):
         logger.warning("Unique ids in ground_truth_df and history_df do not match.")
 
-    static_df_filtered_for_eval = static_df[static_df.index.isin(relevant_ids)]
+    # static_df_filtered_for_eval = static_df[static_df["unique_id"].isin(relevant_ids)]
 
     # check for any missing
     missing = nf_model.get_missing_future(futr_df=ground_truth_df, df=history_df)
@@ -52,7 +52,7 @@ def evaluate_model_on_set(
     predictions_df = nf_model.predict(
         df=history_df,
         futr_df=ground_truth_df,
-        static_df=static_df_filtered_for_eval,
+        static_df=static_df,
     )
 
     if not isinstance(predictions_df, pd.DataFrame):
@@ -84,7 +84,11 @@ def evaluate_model_on_set(
         else:
             return pd.DataFrame(), float("nan")
 
-    mae = mean_absolute_error(eval_df["y"], eval_df["NHITS"])
+    try:
+        mae = mean_absolute_error(eval_df["y"], eval_df["NHITS"])
+    except Exception as e:
+        logger.error(f"MAE calculation failed for {set_name}. {e}")
+        mae = float("nan")
     logger.info(f"{set_name} MAE: {mae:.4f}")
     return eval_df, mae
 
@@ -97,7 +101,7 @@ def plot_forecasts_for_meter(
     plot_title_prefix: str,
 ):
     """Plots and saves forecast results for a single meter."""
-    plt.figure(figsize=(15, 7))
+    plt.figure(figsize=(25, 10))
 
     # Plot history
     plt.plot(history_data["ds"], history_data["y"], label="History", color="blue")
@@ -180,14 +184,18 @@ def evaluate_model_on_kaggle():
     # split df_a into df and futr_df
     # df_a_past = df_a[df_a["ds"] < "2025-01-01 00:00:00"]
     # df_a_futr = df_a[df_a["ds"] >= "2025-01-01 00:00:00"]
-    df_a_past = df_a[df_a["ds"] < "2024-12-01"]
-    df_a_futr = df_a[df_a["ds"] >= "2024-12-01"]
+    df_a_past = df_a[df_a["ds"] < "2024-11-01"]
+    df_a_futr = df_a[df_a["ds"] >= "2024-11-01"]
+    df_a_futr = df_a_futr[df_a_futr["ds"] <= "2024-12-01"]
 
     # forward fill any nan y values in df_a_past
     df_a_past["y"] = df_a_past["y"].ffill()
 
     # load csv pandas
-    static_df_ref = pd.read_csv(Config.static_df_csv_path, nrows=0)
+    static_df_ref = pd.read_csv(Config.static_df_csv_path, nrows=0, index_col=0)
+
+    # TODO fix this column not saving
+    static_df_ref["unique_id"] = 0
 
     static_df = pd.DataFrame(
         [
@@ -209,6 +217,8 @@ def evaluate_model_on_kaggle():
             },
         ]
     )
+
+    static_df.reset_index(drop=True, inplace=True)  # Reset index to avoid issues
 
     static_df = static_df.reindex(
         columns=static_df_ref.columns,  # Ensure static_df has the same columns as static_df_ref
