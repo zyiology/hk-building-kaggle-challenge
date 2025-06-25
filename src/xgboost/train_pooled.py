@@ -17,6 +17,7 @@ BUILDING_A_DATA = "data/cooling_load_calculated/Building_A_summary_table.csv"
 BUILDING_B_DATA = "data/cooling_load_calculated/Building_B_summary_table.csv"
 BUILDING_C_DATA = "data/cooling_load_calculated/Building_C_summary_table.csv"
 BUILDING_D_DATA = "data/cooling_load_calculated/Building_D_summary_table.csv"
+BUILDING_X_DATA = "data/cooling_load_calculated/Building_X.csv"
 
 MODEL_DIR = "results/xgboost_pooled/"
 BASE_MODEL_PATH = os.path.join(MODEL_DIR, "base_model.json")
@@ -264,12 +265,16 @@ def main(args):
     df_d_raw, df_d_with_data = data_preprocessing.preprocess_data_building(
         BUILDING_D_DATA
     )
+    df_x_raw, df_x_with_data = data_preprocessing.preprocess_data_building(
+        BUILDING_X_DATA
+    )
 
     # Add building_id
     df_a_with_data["building_id"] = "A"
     df_b_with_data["building_id"] = "B"
     df_c_with_data["building_id"] = "C"
     df_d_with_data["building_id"] = "D"
+    # df_x_with_data["building_id"] = "X"
 
     # Engineer features separately to ensure target-derived features are building-specific
     logger.info("Engineering features for Building A...")
@@ -290,6 +295,13 @@ def main(args):
     df_d_eng = feature_engineering.engineer_features(df_d_with_data)
     df_d_eng["building_id"] = df_d_eng["building_id"].astype("category")
 
+    # logger.info("Engineering features for Building X...")
+    # df_x_eng = feature_engineering.engineer_features(df_x_with_data)
+    # df_x_eng["building_id"] = df_x_eng["building_id"].astype("category")
+
+    # combine ab and x
+    # df_ab_x_eng = pd.concat([df_ab_eng, df_x_eng], ignore_index=False)
+
     # --- Handle Missing Target Values ---
     # Now that features are engineered, we drop rows where the target is NaN before training.
     # This prevents the model from training on data points with unknown outcomes.
@@ -297,6 +309,10 @@ def main(args):
     logger.info(f"Initial rows in combined A&B data: {len(df_ab_eng)}")
     df_ab_eng.dropna(subset=[TARGET_COL], inplace=True)
     logger.info(f"Rows after dropping NaNs in target for A&B: {len(df_ab_eng)}")
+
+    logger.info(f"Initial rows in ABX data: {len(df_ab_eng)}")
+    df_ab_eng.dropna(subset=[TARGET_COL], inplace=True)
+    logger.info(f"Rows after dropping NaNs in target for ABX: {len(df_ab_eng)}")
 
     logger.info(f"Initial rows in C data: {len(df_c_eng)}")
     df_c_eng.dropna(subset=[TARGET_COL], inplace=True)
@@ -310,6 +326,9 @@ def main(args):
 
     y_ab = df_ab_eng[TARGET_COL]
     X_ab = df_ab_eng.drop(columns=[TARGET_COL])
+
+    y_ab_x = df_ab_eng[TARGET_COL]
+    X_ab_x = df_ab_eng.drop(columns=[TARGET_COL])
 
     y_c = df_c_eng[TARGET_COL]
     X_c = df_c_eng.drop(columns=[TARGET_COL])
@@ -326,10 +345,9 @@ def main(args):
     X_train_ab = X_ab.copy()
     y_train_ab = y_ab.copy()
 
-    logger.info(
-        f"Base model training data (A+B): X_train_ab shape {X_train_ab.shape}, y_train_ab shape {y_train_ab.shape}"
-    )
-
+    # logger.info(
+    #     f"Base model training data (A+B): X_train_ab shape {X_train_ab.shape}, y_train_ab shape {y_train_ab.shape}"
+    # )
     # tscv = TimeSeriesSplit(n_splits=args.tune_splits, test_size=args.tune_val_days * 24)
 
     building_id_dtype_for_pred = None
@@ -372,17 +390,21 @@ def main(args):
     # }
 
     # param_grid = {
-    #     "max_depth": [4, 5],
+    #     "max_depth": [4, 5, 6],
     #     "eta": [0.01, 0.05],
-    #     "subsample": [0.7, 0.8],
+    #     "subsample": [0.8, 0.9],
     #     "colsample_bytree": [0.7, 0.8],
+    #     "alpha": [0.0, 0.1, 0.2],  # L1 regularization term
     # }
 
     param_grid = {
         "max_depth": [6],
         "eta": [0.05],
-        "subsample": [0.9],
-        "colsample_bytree": [0.7, 0.8],
+        "subsample": [0.7, 0.8, 0.9],
+        "colsample_bytree": [0.7],
+        "alpha": [
+            0.0,
+        ],  # L1 regularization term
     }
 
     best_params, results_df = modeling.tune_hyperparameters_xgboost(

@@ -300,7 +300,9 @@ def main(args):
 
     logger.info(f"Initial rows in combined all-building data: {len(df_all_eng)}")
     df_all_eng.dropna(subset=[TARGET_COL], inplace=True)
-    logger.info(f"Rows after dropping NaNs in target for all-building data: {len(df_all_eng)}")
+    logger.info(
+        f"Rows after dropping NaNs in target for all-building data: {len(df_all_eng)}"
+    )
 
     logger.info("Data preparation and cleaning complete. Ready for model training.")
 
@@ -385,6 +387,7 @@ def main(args):
         "eta": [0.05],
         "subsample": [0.9],
         "colsample_bytree": [0.7, 0.8],
+        "alpha": [0.0, 0.1, 0.2],  # L1 regularization term
     }
 
     best_params, results_df = modeling.tune_hyperparameters_xgboost(
@@ -453,7 +456,9 @@ def main(args):
     logger.info("\nFeature Importance (Gain):")
     logger.info(f"\n{importance_df_gain.to_string()}")
 
-    logger.info("Phase 3: Fine-tuning models - This phase is removed for pooled_all strategy.")
+    logger.info(
+        "Phase 3: Fine-tuning models - This phase is removed for pooled_all strategy."
+    )
     # Fine-tuning logic is removed as we are training a single global model.
 
     logger.info("Phase 4: Generating predictions using the global model")
