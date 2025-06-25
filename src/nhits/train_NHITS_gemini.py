@@ -4,10 +4,7 @@ import seaborn as sns
 from neuralforecast import NeuralForecast
 from neuralforecast.models import NHITS
 from sklearn.metrics import mean_absolute_error
-from src.nhits.data_preprocessing import (
-    main as preprocess_data,
-    WEATHER_COLUMNS_TO_USE,  # Assuming this is a list of column names
-)
+from src.nhits.data_preprocessing import main as preprocess_data
 import logging
 from sklearn.model_selection import train_test_split
 from pathlib import Path
@@ -37,21 +34,6 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S",
     handlers=[
         logging.FileHandler(log_filepath),
-        logging.StreamHandler(),
-    ],
-)
-
-logger = logging.getLogger(__name__)
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
-    handlers=[
-        logging.FileHandler(
-            Config.PROJECT_ROOT
-            / "logs"
-            / f"train_nhits_{pd.Timestamp.now().strftime('%Y%m%d_%H%M%S')}.log"
-        ),
         logging.StreamHandler(),
     ],
 )
@@ -265,7 +247,7 @@ def main():
 
     splits_save_path = Config.PROJECT_ROOT / "data" / "data_splits.pkl"
 
-    if not splits_save_path.exists():
+    if True or not splits_save_path.exists():
         # 2. Prepare data splits and static features
         data_splits = prepare_data_splits(
             raw_data_df,
@@ -316,7 +298,7 @@ def main():
         train_df,
         static_df_all,
         site_type_list,
-        WEATHER_COLUMNS_TO_USE,
+        Config.WEATHER_COLUMNS_TO_USE,
         Config.NHITS_MODEL_CONFIG,
         Config.HORIZON,
         Config.INPUT_SIZE,
