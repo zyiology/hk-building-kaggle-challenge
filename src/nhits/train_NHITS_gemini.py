@@ -298,7 +298,7 @@ def main():
         train_df,
         static_df_all,
         site_type_list,
-        Config.WEATHER_COLUMNS_TO_USE,
+        Config.EXO_WEATHER_COLUMNS_BDGP2,
         Config.NHITS_MODEL_CONFIG,
         Config.HORIZON,
         Config.INPUT_SIZE,

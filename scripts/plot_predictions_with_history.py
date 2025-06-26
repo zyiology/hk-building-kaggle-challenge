@@ -304,10 +304,10 @@ def create_combined_plot(historical_data_dict, predictions_dict, save_path=None)
 
 
 def only_plot_predictions():
-    test_csv_path = "results/test_lightgbm.csv"
-    test_csv_path2 = "results/test_lightgbm2.csv"
-    label1 = "LightGBM (King's Park)"
-    label2 = "LightGBM (Sha Tin)"
+    test_csv_path = "results/test_bdg2_ab2.csv"
+    test_csv_path2 = "results/test_timegpt_edit.csv"
+    label1 = "bdg2"
+    label2 = "oldtimegptedit"
 
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")

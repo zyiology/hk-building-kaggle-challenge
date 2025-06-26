@@ -17,7 +17,7 @@ GAP_THRESHOLD = 24  # hours
 WEATHER_GAP_INTERPOLATE_THRESHOLD = 1  # hours - interpolate gaps up to this size
 WEATHER_GAP_WARNING_THRESHOLD = 2  # hours - warn about gaps larger than this
 MAX_INTERNAL_ZEROS = 7 * 24  # hours
-MIN_DURATION_DAYS = 365  # days
+MIN_DURATION_DAYS = 13 * 30  # days
 
 logger = logging.getLogger(__name__)
 
@@ -182,7 +182,9 @@ def handle_weather_missing_timestamps(weather_df: pd.DataFrame) -> pd.DataFrame:
         )
 
         # Identify gaps
-        missing_mask = merged_site_df[Config.WEATHER_COLUMNS_TO_USE].isna().all(axis=1)
+        missing_mask = (
+            merged_site_df[Config.EXO_WEATHER_COLUMNS_BDGP2].isna().all(axis=1)
+        )
 
         if missing_mask.any():
             # Find consecutive gaps
@@ -208,7 +210,7 @@ def handle_weather_missing_timestamps(weather_df: pd.DataFrame) -> pd.DataFrame:
                     )
 
         # Interpolate small gaps only
-        for col in Config.WEATHER_COLUMNS_TO_USE:
+        for col in Config.EXO_WEATHER_COLUMNS_BDGP2:
             # Use pandas interpolate with limit to only fill small gaps
             merged_site_df[col] = merged_site_df[col].interpolate(
                 method="linear",
@@ -224,8 +226,8 @@ def handle_weather_missing_timestamps(weather_df: pd.DataFrame) -> pd.DataFrame:
     result_df = pd.concat(processed_dfs, ignore_index=True)
 
     # Log final statistics
-    remaining_missing = result_df[Config.WEATHER_COLUMNS_TO_USE].isna().sum().sum()
-    total_values = len(result_df) * len(Config.WEATHER_COLUMNS_TO_USE)
+    remaining_missing = result_df[Config.EXO_WEATHER_COLUMNS_BDGP2].isna().sum().sum()
+    total_values = len(result_df) * len(Config.EXO_WEATHER_COLUMNS_BDGP2)
     logger.info(
         f"Weather data processing complete. Remaining missing values: {remaining_missing}/{total_values} "
         f"({remaining_missing / total_values * 100:.2f}%)"
@@ -357,15 +359,15 @@ def main():
     weather_df.rename(columns={"timestamp": "ds"}, inplace=True)
 
     # Filter weather data to only include relevant columns
-    weather_df = weather_df[["ds", "site_id"] + Config.WEATHER_COLUMNS_TO_USE]
+    weather_df = weather_df[["ds", "site_id"] + Config.EXO_WEATHER_COLUMNS_BDGP2]
 
     # Handle missing timestamps in weather data
     logger.info("Processing weather data for missing timestamps...")
     weather_df = handle_weather_missing_timestamps(weather_df)
 
     # forward fill remaining NaNs in weather data
-    weather_df[Config.WEATHER_COLUMNS_TO_USE] = weather_df.groupby("site_id")[
-        Config.WEATHER_COLUMNS_TO_USE
+    weather_df[Config.EXO_WEATHER_COLUMNS_BDGP2] = weather_df.groupby("site_id")[
+        Config.EXO_WEATHER_COLUMNS_BDGP2
     ].ffill()
 
     logger.info(

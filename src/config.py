@@ -12,7 +12,7 @@ class Config:
 
     # Forecasting Parameters
     HORIZON = 24 * 30  # Forecasting horizon (e.g., 30 days of hourly data)
-    INPUT_SIZE_MULTIPLIER = 2  # Multiplier for horizon to get input_size
+    INPUT_SIZE_MULTIPLIER = 12  # Multiplier for horizon to get input_size
     INPUT_SIZE = INPUT_SIZE_MULTIPLIER * HORIZON
     GENERALIZATION_SET_RATIO = 0.05  # 5% of time series for generalization
 
@@ -21,21 +21,22 @@ class Config:
         "mlp_units": [[512, 512], [512, 512], [512, 512]],
         "n_pool_kernel_size": [2, 2, 1],
         "n_freq_downsample": [4, 2, 1],
-        "learning_rate": 1e-3,
+        "learning_rate": 5e-4,
         "max_steps": 50000,
         # val_check_steps is the number of training steps (batches) between validation runs.
         # If you want to validate at the end of each epoch, you should calculate the number of
         # steps per epoch (total_samples / batch_size) and set it here.
         # A fixed value might not correspond to a full epoch if data changes.
-        "val_check_steps": 58,
+        "val_check_steps": 231,
         "early_stop_patience_steps": 10,  # Increased from 3
         "loss": MAE(),
         "valid_loss": MAE(),
         "scaler_type": "robust",
         "random_seed": 42,
         "accelerator": "gpu",
-        "devices": 2,  # Specify the number of GPUs to use
-        "batch_size": 16,  # This will be per-GPU, for an effective batch size of 32
+        "devices": 1,  # Specify the number of GPUs to use
+        "batch_size": 1,  # This will be per-GPU, for an effective batch size of 32
+        "accumulated_grad_batches": 16,  # To achieve an effective batch size of 32
     }
 
     FORCE_OVERRIDE = False
@@ -49,4 +50,13 @@ class Config:
     # "globalSolarRadiation", "directSolarRadiation", "diffuseSolarRadiation", "rainfall".
     # The model trained on BDGP2 data will only use these features, and the Kaggle
     # prediction pipeline will also be restricted to these features from the Kaggle dataset.
-    WEATHER_COLUMNS_TO_USE = ["airTemperature", "windSpeed"]  # , "dewTemperature"
+    # WEATHER_COLUMNS_TO_USE = ["airTemperature", "windSpeed", "dewTemperature"]  # ,
+    WEATHER_COLUMN_MAPPING = {
+        "airTemperature": "temperature",
+        "windSpeed": "wind_speed",
+        "dewTemperature": "dewpoint_temp_daily",
+    }
+    EXO_WEATHER_COLUMNS = list(WEATHER_COLUMN_MAPPING.values())
+    EXO_WEATHER_COLUMNS_BDGP2 = list(WEATHER_COLUMN_MAPPING.keys())
+    OTHER_COLUMN_MAPPING = {"ds": "timestamp", "unique_id": "building_id"}
+    EXO_OTHER_COLUMNS = ["building_id"]
