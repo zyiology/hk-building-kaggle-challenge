@@ -75,27 +75,31 @@ def submission_nixtla():
     import os
     import nixtla
 
+    from utilsforecast.evaluation import evaluate
+    from utilsforecast.plotting import plot_series
+    from utilsforecast.losses import mae, rmse
+
     building_info = {
         "A": {
             "file": "data/cooling_load_calculated/Building_A_summary_table.csv",
             "forecast_start": pd.Timestamp("2025-01-01 00:00:00"),
             "forecast_end": pd.Timestamp("2025-01-30 23:00:00"),
         },
-        "B": {
-            "file": "data/cooling_load_calculated/Building_B_summary_table.csv",
-            "forecast_start": pd.Timestamp("2025-01-01 00:00:00"),
-            "forecast_end": pd.Timestamp("2025-01-30 23:00:00"),
-        },
-        "C": {
-            "file": "data/cooling_load_calculated/Building_C_summary_table.csv",
-            "forecast_start": pd.Timestamp("2024-06-01 00:00:00"),
-            "forecast_end": pd.Timestamp("2024-06-30 23:00:00"),
-        },
-        "D": {
-            "file": "data/cooling_load_calculated/Building_D_summary_table.csv",
-            "forecast_start": pd.Timestamp("2024-06-01 00:00:00"),
-            "forecast_end": pd.Timestamp("2024-06-30 23:00:00"),
-        },
+        # "B": {
+        #     "file": "data/cooling_load_calculated/Building_B_summary_table.csv",
+        #     "forecast_start": pd.Timestamp("2025-01-01 00:00:00"),
+        #     "forecast_end": pd.Timestamp("2025-01-30 23:00:00"),
+        # },
+        # "C": {
+        #     "file": "data/cooling_load_calculated/Building_C_summary_table.csv",
+        #     "forecast_start": pd.Timestamp("2024-06-01 00:00:00"),
+        #     "forecast_end": pd.Timestamp("2024-06-30 23:00:00"),
+        # },
+        # "D": {
+        #     "file": "data/cooling_load_calculated/Building_D_summary_table.csv",
+        #     "forecast_start": pd.Timestamp("2024-06-01 00:00:00"),
+        #     "forecast_end": pd.Timestamp("2024-06-30 23:00:00"),
+        # },
     }
 
     submission_rows = []
@@ -147,13 +151,18 @@ def submission_nixtla():
             train_reset = df_pruned.reset_index()
             forecast_df = client.forecast(
                 df=train_reset,
-                X_df=future_exog,
+                # X_df=future_exog,
                 h=h,
                 freq="h",
                 target_col="total_cooling_load",
                 time_col="record_timestamp",
+                finetune_steps=1,
+                finetune_loss="rmse",
+                finetune_depth=2,
+                # model="timegpt-1-long-horizon",
             )
             forecast_df.to_csv(forecast_path, index=False)
+
         # Filter forecast to required range
         forecast_df["record_timestamp"] = pd.to_datetime(
             forecast_df["record_timestamp"]
