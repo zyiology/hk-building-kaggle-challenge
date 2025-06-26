@@ -1,5 +1,8 @@
 import pandas as pd
 import numpy as np
+import logging
+
+logger = logging.getLogger(__name__)
 
 # Define file paths (assuming the script is run from the project root or paths are adjusted accordingly)
 BUILDING_A_COOLING_LOAD_PATH = (
@@ -80,17 +83,17 @@ def load_weather_data(
         # Drop duplicate timestamps to ensure uniqueness
         if df_temp.index.duplicated().any():
             dup_count = df_temp.index.duplicated().sum()
-            print(
+            logger.warning(
                 f"Warning: Temperature data has {dup_count} duplicate timestamps, dropping duplicates."
             )
             df_temp = df_temp[~df_temp.index.duplicated(keep="first")]
     except FileNotFoundError:
-        print(f"Warning: Temperature data file not found at {air_temp_path}")
+        logger.info(f"Warning: Temperature data file not found at {air_temp_path}")
         df_temp = pd.DataFrame(columns=["timestamp", "temperature"]).set_index(
             "timestamp"
         )
     except Exception as e:
-        print(f"Error loading temperature data: {e}")
+        logger.info(f"Error loading temperature data: {e}")
         df_temp = pd.DataFrame(columns=["timestamp", "temperature"]).set_index(
             "timestamp"
         )
@@ -114,17 +117,17 @@ def load_weather_data(
         # Drop duplicate timestamps to ensure uniqueness
         if df_humidity.index.duplicated().any():
             dup_count = df_humidity.index.duplicated().sum()
-            print(
+            logger.info(
                 f"Warning: Humidity data has {dup_count} duplicate timestamps, dropping duplicates."
             )
             df_humidity = df_humidity[~df_humidity.index.duplicated(keep="first")]
     except FileNotFoundError:
-        print(f"Warning: Humidity data file not found at {humidity_path}")
+        logger.info(f"Warning: Humidity data file not found at {humidity_path}")
         df_humidity = pd.DataFrame(columns=["timestamp", "humidity"]).set_index(
             "timestamp"
         )
     except Exception as e:
-        print(f"Error loading humidity data: {e}")
+        logger.info(f"Error loading humidity data: {e}")
         df_humidity = pd.DataFrame(columns=["timestamp", "humidity"]).set_index(
             "timestamp"
         )
@@ -154,16 +157,16 @@ def load_weather_data(
         # Drop duplicate timestamps to ensure uniqueness
         if df_insolation.index.duplicated().any():
             dup_count = df_insolation.index.duplicated().sum()
-            print(
+            logger.info(
                 f"Warning: Insolation data has {dup_count} duplicate timestamps, dropping duplicates."
             )
             # print some of the duplicate timestamps for debugging
-            # print(
+            # logger.info(
             #     f"Duplicate timestamps: {df_insolation.index[df_insolation.index.duplicated()].unique()[:5]}"
             # )
             df_insolation = df_insolation[~df_insolation.index.duplicated(keep="first")]
     except FileNotFoundError:
-        print(f"Warning: Insolation data file not found at {insolation_path}")
+        logger.error(f"Warning: Insolation data file not found at {insolation_path}")
         df_insolation = pd.DataFrame(
             columns=[
                 "timestamp",
@@ -173,7 +176,7 @@ def load_weather_data(
             ]
         ).set_index("timestamp")
     except Exception as e:
-        print(f"Error loading insolation data: {e}")
+        logger.error(f"Error loading insolation data: {e}")
         df_insolation = pd.DataFrame(
             columns=[
                 "timestamp",
@@ -205,7 +208,7 @@ def load_weather_data(
         # Drop duplicate timestamps to ensure uniqueness
         if df_wind.index.duplicated().any():
             dup_count = df_wind.index.duplicated().sum()
-            print(
+            logger.warning(
                 f"Warning: Wind data has {dup_count} duplicate timestamps, dropping duplicates."
             )
             df_wind = df_wind[~df_wind.index.duplicated(keep="first")]
@@ -213,7 +216,7 @@ def load_weather_data(
         # set wind_direction to categorical type
         # df_wind["wind_direction"] = df_wind["wind_direction"].astype("category")
     except FileNotFoundError:
-        print("Warning: Wind data file not found at wind_consolidated.csv")
+        logger.warning("Warning: Wind data file not found at wind_consolidated.csv")
         df_wind = pd.DataFrame(
             columns=[
                 "timestamp",
@@ -229,13 +232,13 @@ def load_weather_data(
         .intersection(df_wind.index)
     )
     # Report number of dropped timestamps per dataset
-    print(
+    logger.info(
         f"Original temperature timestamps: {len(df_temp.index)}, dropping {len(df_temp.index.difference(common_idx))} rows"
     )
-    print(
+    logger.info(
         f"Original humidity timestamps: {len(df_humidity.index)}, dropping {len(df_humidity.index.difference(common_idx))} rows"
     )
-    print(
+    logger.info(
         f"Original insolation timestamps: {len(df_insolation.index)}, dropping {len(df_insolation.index.difference(common_idx))} rows"
     )
 
@@ -245,10 +248,10 @@ def load_weather_data(
     df_insolation = df_insolation.loc[common_idx]
     df_wind = df_wind.loc[common_idx]
 
-    print(df_temp.head())
-    print(df_humidity.head())
-    print(df_insolation.head())
-    print(df_wind.head())
+    logger.info(df_temp.head())
+    logger.info(df_humidity.head())
+    logger.info(df_insolation.head())
+    logger.info(df_wind.head())
 
     # Merge weather data
     df_weather = pd.concat([df_temp, df_humidity, df_insolation, df_wind], axis=1)
@@ -256,7 +259,7 @@ def load_weather_data(
     # filter out any rows before 2024-01-01
     df_weather = df_weather[df_weather.index >= "2024-01-01"]
 
-    print(df_weather.dtypes)
+    logger.info(df_weather.dtypes)
 
     # Resample to hourly, taking the mean
     # For solar radiation, sum might be more appropriate if original data is instantaneous,
@@ -292,7 +295,7 @@ def load_weather_data(
         # Resample to hourly, forward fill
         df_dewpoint_hourly = df_dewpoint.resample("h").ffill()
     except FileNotFoundError:
-        print(f"Warning: Dewpoint data file not found at {DEWPOINT_PATH}")
+        logger.error(f"Warning: Dewpoint data file not found at {DEWPOINT_PATH}")
         df_dewpoint_hourly = pd.DataFrame(
             columns=["timestamp", "dewpoint_temp_daily"]
         ).set_index("timestamp")
@@ -323,7 +326,7 @@ def load_weather_data(
         # Resample to hourly, forward fill
         df_rainfall_hourly = df_rainfall.resample("h").ffill()
     except FileNotFoundError:
-        print(f"Warning: Rainfall data file not found at {RAINFALL_PATH}")
+        logger.error(f"Warning: Rainfall data file not found at {RAINFALL_PATH}")
         df_rainfall_hourly = pd.DataFrame(
             columns=["timestamp", "rainfall_daily"]
         ).set_index("timestamp")
@@ -333,46 +336,54 @@ def load_weather_data(
     df_weather_hourly = df_weather_hourly.join(df_rainfall_hourly, how="left")
 
     # --- Filter and rename weather columns based on Config.WEATHER_COLUMNS_TO_USE ---
-    from src.config import Config # Make sure Config is imported
+    # from src.config import Config  # Make sure Config is imported
 
     # Mapping from names in Config.WEATHER_COLUMNS_TO_USE to names in df_weather_hourly
-    config_to_df_name_map = {
-        "airTemperature": "temperature",
-        "windSpeed": "wind_speed",
-        "dewTemperature": "dewpoint_temp_daily",
-        "relativeHumidity": "humidity",
-        "globalSolarRadiation": "global_solar_rad",
-        "directSolarRadiation": "direct_solar_rad",
-        "diffuseSolarRadiation": "diffuse_solar_rad",
-        "rainfall": "rainfall_daily",
-    }
+    # config_to_df_name_map = {
+    #     "airTemperature": "temperature",
+    #     "windSpeed": "wind_speed",
+    #     "dewTemperature": "dewpoint_temp_daily",
+    #     "relativeHumidity": "humidity",
+    #     "globalSolarRadiation": "global_solar_rad",
+    #     "directSolarRadiation": "direct_solar_rad",
+    #     "diffuseSolarRadiation": "diffuse_solar_rad",
+    #     "rainfall": "rainfall_daily",
+    # }
 
-    selected_df_columns = []
-    rename_map = {}
+    # selected_df_columns = []
+    # rename_map = {}
 
-    for config_name in Config.WEATHER_COLUMNS_TO_USE:
-        if config_name in config_to_df_name_map:
-            df_col_name = config_to_df_name_map[config_name]
-            if df_col_name in df_weather_hourly.columns:
-                selected_df_columns.append(df_col_name)
-                if df_col_name != config_name: # Only rename if different
-                    rename_map[df_col_name] = config_name
-            else:
-                print(f"Warning: Weather column '{df_col_name}' (mapped from '{config_name}') not found in Kaggle weather data. Skipping.")
-        else:
-            print(f"Warning: Weather column name '{config_name}' from Config.WEATHER_COLUMNS_TO_USE has no defined mapping for Kaggle data. Skipping.")
+    # for config_name in Config.WEATHER_COLUMNS_TO_USE:
+    #     if config_name in config_to_df_name_map:
+    #         df_col_name = config_to_df_name_map[config_name]
+    #         if df_col_name in df_weather_hourly.columns:
+    #             selected_df_columns.append(df_col_name)
+    #             if df_col_name != config_name:  # Only rename if different
+    #                 rename_map[df_col_name] = config_name
+    #         else:
+    #             logger.info(
+    #                 f"Warning: Weather column '{df_col_name}' (mapped from '{config_name}') not found in Kaggle weather data. Skipping."
+    #             )
+    #     else:
+    #         logger.info(
+    #             f"Warning: Weather column name '{config_name}' from Config.WEATHER_COLUMNS_TO_USE has no defined mapping for Kaggle data. Skipping."
+    #         )
 
-    if not selected_df_columns:
-        print("Warning: No weather columns selected based on Config.WEATHER_COLUMNS_TO_USE. Proceeding without weather features from Kaggle dataset.")
-        # Return an empty DataFrame with the original index if no weather columns are selected.
-        # This ensures that the merge operation in preprocess_data_building doesn't fail
-        # but results in no weather columns being added.
-        df_weather_hourly = pd.DataFrame(index=df_weather_hourly.index)
-    else:
-        df_weather_hourly = df_weather_hourly[selected_df_columns]
-        if rename_map:
-            df_weather_hourly = df_weather_hourly.rename(columns=rename_map)
-        print(f"Filtered Kaggle weather data to use columns: {df_weather_hourly.columns.tolist()} based on Config.")
+    # if not selected_df_columns:
+    #     logger.info(
+    #         "Warning: No weather columns selected based on Config.WEATHER_COLUMNS_TO_USE. Proceeding without weather features from Kaggle dataset."
+    #     )
+    #     # Return an empty DataFrame with the original index if no weather columns are selected.
+    #     # This ensures that the merge operation in preprocess_data_building doesn't fail
+    #     # but results in no weather columns being added.
+    #     df_weather_hourly = pd.DataFrame(index=df_weather_hourly.index)
+    # else:
+    #     df_weather_hourly = df_weather_hourly[selected_df_columns]
+    #     if rename_map:
+    #         df_weather_hourly = df_weather_hourly.rename(columns=rename_map)
+    #     logger.info(
+    #         f"Filtered Kaggle weather data to use columns: {df_weather_hourly.columns.tolist()} based on Config."
+    #     )
 
     return df_weather_hourly
 
@@ -417,23 +428,25 @@ def merge_data(cooling_df, weather_df, holiday_df, cyclone_df):
 
 def preprocess_data_building(building_cooling_load_path):
     """Main function to load, preprocess, and merge all data for Building A."""
-    print(f"Loading Building cooling load data from {building_cooling_load_path}...")
+    logger.info(
+        f"Loading Building cooling load data from {building_cooling_load_path}..."
+    )
     cooling_load = load_building_data(building_cooling_load_path)
 
-    print("Loading weather data...")
+    logger.info("Loading weather data...")
     # Using King's Park as the target station, adjust if needed
     weather_data = load_weather_data(
         AIR_TEMP_PATH, HUMIDITY_PATH, INSOLATION_PATH, WIND_PATH
     )
 
-    print(f"Weather data head:\n{weather_data.head()}")
+    logger.info(f"Weather data head:\n{weather_data.head()}")
 
-    print("Loading holiday data...")
+    logger.info("Loading holiday data...")
     holiday_data = load_holiday_data(HOLIDAYS_PATH)
 
     cyclone_data = load_cyclone_data(CYCLONE_PATH)
 
-    print("Merging data...")
+    logger.info("Merging data...")
     final_df = merge_data(cooling_load, weather_data, holiday_data, cyclone_data)
 
     # Ensure data covers 2024 and Jan 2025 for training and potential future use
@@ -455,13 +468,13 @@ def preprocess_data_building(building_cooling_load_path):
         | ((final_df.index.year == 2025) & (final_df.index.month == 1))  # type: ignore
     ]
 
-    print("Data preprocessing complete.")
-    print("Shape of 2024 data:", final_df_2024.shape)
-    print("Shape of data including Jan 2025:", final_df_with_future_weather.shape)
-    print("\nFirst 5 rows of 2024 data:")
-    print(final_df_2024.head())
-    print("\nLast 5 rows of 2024 data:")
-    print(final_df_2024.tail())
+    logger.info("Data preprocessing complete.")
+    logger.info("Shape of 2024 data:", final_df_2024.shape)
+    logger.info("Shape of data including Jan 2025:", final_df_with_future_weather.shape)
+    logger.info("\nFirst 5 rows of 2024 data:")
+    logger.info(final_df_2024.head())
+    logger.info("\nLast 5 rows of 2024 data:")
+    logger.info(final_df_2024.tail())
 
     # prepare data df by dropping rows with NaN in target column
     final_df_with_data = final_df_with_future_weather.dropna(
@@ -499,14 +512,14 @@ if __name__ == "__main__":
     INSOLATION_PATH = f"{PROJECT_ROOT}/{INSOLATION_PATH}"
 
     # processed_data = preprocess_data_building(BUILDING_B_COOLING_LOAD_PATH)
-    # print("\nFirst 5 rows of processed data (including Jan 2025 weather if available):")
-    # print(processed_data.head())
-    # print("\nLast 5 rows of processed data (including Jan 2025 weather if available):")
-    # print(processed_data.tail())
-    # print(f"\nProcessed data shape: {processed_data.shape}")
-    # print(f"\nProcessed data columns: {processed_data.columns.tolist()}")
-    # print(f"\nProcessed data info: {processed_data.info()}")
+    # logger.info("\nFirst 5 rows of processed data (including Jan 2025 weather if available):")
+    # logger.info(processed_data.head())
+    # logger.info("\nLast 5 rows of processed data (including Jan 2025 weather if available):")
+    # logger.info(processed_data.tail())
+    # logger.info(f"\nProcessed data shape: {processed_data.shape}")
+    # logger.info(f"\nProcessed data columns: {processed_data.columns.tolist()}")
+    # logger.info(f"\nProcessed data info: {processed_data.info()}")
 
     # # Check for NaNs
-    # print("\nNaN counts in processed data:")
-    # print(processed_data.isnull().sum())
+    # logger.info("\nNaN counts in processed data:")
+    # logger.info(processed_data.isnull().sum())

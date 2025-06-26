@@ -8,6 +8,9 @@ from src.modeling import (
     create_stratified_temporal_splits,
     validate_fold_quality,
 )
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 def train_xgboost_model_fold(
@@ -108,10 +111,11 @@ def tune_hyperparameters_xgboost(
     results = []
     best_avg_nrmse = float("inf")
     best_params_combo = None
+    best_num_boost_round = num_boost_round
 
     grid = ParameterGrid(param_grid)
     num_combinations = len(list(grid))
-    print(
+    logger.info(
         f"Starting hyperparameter tuning with {num_combinations} combinations using {cv_strategy} CV..."
     )  # Ensure data is sorted by index for TimeSeriesSplit
     X_train_full = X_train_full.sort_index()
@@ -125,7 +129,7 @@ def tune_hyperparameters_xgboost(
             for train_idx, valid_idx in cv_splitter.split(X_train_full)
         ]
         cv_strategy = "standard"  # Force validation for old interface
-        print(f"Using provided cv_splitter with {len(cv_splits)} splits")
+        logger.info(f"Using provided cv_splitter with {len(cv_splits)} splits")
     elif cv_strategy == "adaptive":
         cv_splits = create_adaptive_cv_splits(
             X_train_full, y_train_full, n_splits, test_size
@@ -146,17 +150,20 @@ def tune_hyperparameters_xgboost(
     else:
         raise ValueError(f"Unknown cv_strategy: {cv_strategy}")
 
-    print(f"Using {len(cv_splits)} CV splits for evaluation")
+    logger.info(f"Using {len(cv_splits)} CV splits for evaluation")
 
     for i, params_to_tune in enumerate(grid):
         current_xgb_params = default_params.copy()
         current_xgb_params.update(params_to_tune)
 
         fold_nrmse_scores = []
+        fold_best_iterations = []
         valid_folds = 0
         skipped_folds = []
 
-        print(f"\nTuning combination {i + 1}/{num_combinations}: {params_to_tune}")
+        logger.info(
+            f"\nTuning combination {i + 1}/{num_combinations}: {params_to_tune}"
+        )
 
         for fold, (train_idx, valid_idx) in enumerate(cv_splits):
             X_train, X_valid = (
@@ -172,14 +179,16 @@ def tune_hyperparameters_xgboost(
             if cv_strategy == "standard":
                 fold_validation = validate_fold_quality(y_valid)
                 if not fold_validation["is_valid"]:
-                    print(f"  Fold {fold + 1}: SKIPPED - {fold_validation['reason']}")
+                    logger.info(
+                        f"  Fold {fold + 1}: SKIPPED - {fold_validation['reason']}"
+                    )
                     skipped_folds.append((fold + 1, fold_validation["reason"]))
                     continue
 
-            print(
+            logger.info(
                 f"  Fold {fold + 1}: Training with {len(X_train)} samples, Validating with {len(X_valid)} samples."
             )
-            print(
+            logger.info(
                 f"    Validation target range: [{y_valid.min():.2f}, {y_valid.max():.2f}], variance: {y_valid.var():.2f}"
             )
 
@@ -195,6 +204,8 @@ def tune_hyperparameters_xgboost(
                     verbose_eval=False,
                 )
 
+                fold_best_iterations.append(model.best_iteration)
+
                 dvalid_pred = xgb.DMatrix(X_valid, enable_categorical=True)
                 y_pred_valid = model.predict(
                     dvalid_pred, iteration_range=(0, model.best_iteration)
@@ -205,7 +216,7 @@ def tune_hyperparameters_xgboost(
                 )
 
                 if fold_nrmse is None:
-                    print(
+                    logger.info(
                         f"  Fold {fold + 1}: SKIPPED - Zero range in validation targets"
                     )
                     skipped_folds.append(
@@ -213,33 +224,39 @@ def tune_hyperparameters_xgboost(
                     )
                     continue
                 elif fold_nrmse == float("inf"):
-                    print(f"  Fold {fold + 1}: WARNING - Infinite NRMSE, skipping fold")
+                    logger.info(
+                        f"  Fold {fold + 1}: WARNING - Infinite NRMSE, skipping fold"
+                    )
                     skipped_folds.append((fold + 1, "Infinite NRMSE"))
                     continue
 
                 fold_nrmse_scores.append(fold_nrmse)
                 valid_folds += 1
-                print(f"  Fold {fold + 1} NRMSE: {fold_nrmse:.4f}")
+                logger.info(f"  Fold {fold + 1} NRMSE: {fold_nrmse:.4f}")
 
             except Exception as e:
-                print(f"  Fold {fold + 1}: ERROR - {str(e)}")
+                logger.info(f"  Fold {fold + 1}: ERROR - {str(e)}")
                 skipped_folds.append((fold + 1, f"Training error: {str(e)}"))
                 continue
 
         # Evaluate parameter combination
         if valid_folds < min_valid_folds:
-            print(
+            logger.warning(
                 f"  WARNING: Only {valid_folds} valid folds (minimum required: {min_valid_folds})"
             )
-            print(f"  Skipped folds: {skipped_folds}")
+            logger.info(f"  Skipped folds: {skipped_folds}")
             avg_fold_nrmse = float("inf")
             std_fold_nrmse = float("inf")
+            avg_best_iterations = num_boost_round
         else:
             avg_fold_nrmse = np.mean(fold_nrmse_scores)
             std_fold_nrmse = np.std(fold_nrmse_scores)
+            avg_best_iterations = int(np.mean(fold_best_iterations))
 
-        print(
-            f"Combination {params_to_tune} - Valid folds: {valid_folds}, Avg NRMSE: {avg_fold_nrmse:.4f} ± {std_fold_nrmse:.4f}"
+        logger.info(
+            f"Combination {params_to_tune} - Valid folds: {valid_folds},"
+            f" Avg NRMSE: {avg_fold_nrmse:.4f} +- {std_fold_nrmse:.4f}."
+            f" Avg Best Iterations: {avg_best_iterations}"
         )
 
         results.append(
@@ -253,31 +270,35 @@ def tune_hyperparameters_xgboost(
                 "skip_reasons": [reason for _, reason in skipped_folds]
                 if skipped_folds
                 else [],
+                "avg_best_iterations": avg_best_iterations,
             }
         )
 
         if avg_fold_nrmse < best_avg_nrmse and valid_folds >= min_valid_folds:
             best_avg_nrmse = avg_fold_nrmse
             best_params_combo = params_to_tune
-            print(
+            best_num_boost_round = avg_best_iterations
+            logger.info(
                 f"New best parameters found: {best_params_combo} with Avg NRMSE: {best_avg_nrmse:.4f}"
             )
 
     results_df = pd.DataFrame(results)
     results_df = results_df.sort_values(by="avg_nrmse", ascending=True)
 
-    print(f"\nHyperparameter tuning finished using {cv_strategy} CV strategy.")
+    logger.info(f"\nHyperparameter tuning finished using {cv_strategy} CV strategy.")
     if best_params_combo:
-        print(f"Best parameters: {best_params_combo}")
-        print(f"Best Average NRMSE: {best_avg_nrmse:.4f}")
+        logger.info(f"Best parameters: {best_params_combo}")
+        logger.info(f"Best Average NRMSE: {best_avg_nrmse:.4f}")
     else:
-        print("No successful parameter combination found or insufficient valid folds.")
+        logger.info(
+            "No successful parameter combination found or insufficient valid folds."
+        )
 
-    return best_params_combo, results_df
+    return best_params_combo, results_df, best_num_boost_round
 
 
 if __name__ == "__main__":
-    print("--- Testing modeling.py ---")
+    logger.info("--- Testing modeling.py ---")
 
     # Create dummy data (simulating output from feature_engineering.py)
     # Data up to end of Nov 2024 for training/tuning
@@ -311,12 +332,12 @@ if __name__ == "__main__":
         name="total_cooling_load",
     )
 
-    print(
+    logger.info(
         f"Dummy X_train_full shape: {X_dummy_train_full.shape}, Dtypes: \n{X_dummy_train_full.dtypes}"
     )
-    print(f"Dummy y_train_full shape: {y_dummy_train_full.shape}")
-    print(f"X_train_full has NaNs: {X_dummy_train_full.isnull().sum().sum()}")
-    print(f"y_train_full has NaNs: {y_dummy_train_full.isnull().sum()}")
+    logger.info(f"Dummy y_train_full shape: {y_dummy_train_full.shape}")
+    logger.info(f"X_train_full has NaNs: {X_dummy_train_full.isnull().sum().sum()}")
+    logger.info(f"y_train_full has NaNs: {y_dummy_train_full.isnull().sum()}")
 
     # Define XGBoost parameters
     # These are parameters NOT being tuned, or base values
@@ -329,7 +350,7 @@ if __name__ == "__main__":
     }
 
     # Test single fold training
-    print("\n--- Testing single fold training ---")
+    logger.info("\n--- Testing single fold training ---")
     # Use last 20% of data as validation for this simple test
     split_idx = int(len(X_dummy_train_full) * 0.8)
     X_train_fold_test, X_valid_fold_test = (
@@ -358,8 +379,8 @@ if __name__ == "__main__":
             early_stopping_rounds=10,
             verbose_eval=20,
         )
-        print("Single fold training successful.")
-        print(
+        logger.info("Single fold training successful.")
+        logger.info(
             f"Model best iteration: {model_fold_test.best_iteration}, Best RMSE on validation: {model_fold_test.best_score}"
         )
 
@@ -368,16 +389,16 @@ if __name__ == "__main__":
             dvalid_test_pred, iteration_range=(0, model_fold_test.best_iteration)
         )
         fold_nrmse_test = nrmse(y_valid_fold_test, preds)
-        print(f"NRMSE on validation set for this fold: {fold_nrmse_test:.4f}")
+        logger.info(f"NRMSE on validation set for this fold: {fold_nrmse_test:.4f}")
 
     except Exception as e:
-        print(f"Error in single fold training test: {e}")
+        logger.info(f"Error in single fold training test: {e}")
         import traceback
 
         traceback.print_exc()
 
     # Test hyperparameter tuning
-    print("\n--- Testing hyperparameter tuning ---")
+    logger.info("\n--- Testing hyperparameter tuning ---")
     param_grid_test = {
         "max_depth": [3, 4],
         "eta": [0.1, 0.05],
@@ -397,26 +418,28 @@ if __name__ == "__main__":
     # For faster tuning test, can use a subset of data, but ensure it's still time-ordered
     # X_dummy_tune = X_dummy_train_full.iloc[-int(len(X_dummy_train_full)*0.3):] # Use last 30% for tuning test
     # y_dummy_tune = y_dummy_train_full.loc[X_dummy_tune.index]
-    # print(f"Tuning with {len(X_dummy_tune)} samples for test.")
+    # logger.info(f"Tuning with {len(X_dummy_tune)} samples for test.")
     # Using full dummy data for this test, as it's not excessively large
 
     try:
-        best_params_found, tuning_results_df = tune_hyperparameters_xgboost(
-            X_dummy_train_full,
-            y_dummy_train_full,
-            param_grid_test,
-            tscv_test,
-            default_params=fixed_xgb_params,  # Pass the fixed parameters
-            num_boost_round=50,  # Max rounds for tuning trials (shorter for test)
-            early_stopping_rounds=5,  # Early stopping for tuning trials (shorter for test)
+        best_params_found, tuning_results_df, num_boost_round = (
+            tune_hyperparameters_xgboost(
+                X_dummy_train_full,
+                y_dummy_train_full,
+                param_grid_test,
+                tscv_test,
+                default_params=fixed_xgb_params,  # Pass the fixed parameters
+                num_boost_round=50,  # Max rounds for tuning trials (shorter for test)
+                early_stopping_rounds=5,  # Early stopping for tuning trials (shorter for test)
+            )
         )
-        print("\nHyperparameter tuning test successful.")
+        logger.info("\nHyperparameter tuning test successful.")
         if best_params_found:
-            print(f"Best parameters found: {best_params_found}")
-        print("Tuning results table (top 5):")
-        print(tuning_results_df.head())
+            logger.info(f"Best parameters found: {best_params_found}")
+        logger.info("Tuning results table (top 5):")
+        logger.info(tuning_results_df.head())
     except Exception as e:
-        print(f"Error in hyperparameter tuning test: {e}")
+        logger.info(f"Error in hyperparameter tuning test: {e}")
         import traceback
 
         traceback.print_exc()
