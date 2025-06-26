@@ -256,6 +256,10 @@ def main(args):
     df_a_raw, df_a_with_data = data_preprocessing.preprocess_data_building(
         BUILDING_A_DATA
     )
+    # cut the first month data from A away
+    df_a_raw = df_a_raw[df_a_raw.index >= "2024-02-01"]
+    df_a_with_data = df_a_with_data[df_a_with_data.index >= "2024-02-01"]
+
     df_b_raw, df_b_with_data = data_preprocessing.preprocess_data_building(
         BUILDING_B_DATA
     )
@@ -407,7 +411,7 @@ def main(args):
         ],  # L1 regularization term
     }
 
-    best_params, results_df = modeling.tune_hyperparameters_xgboost(
+    best_params, results_df, num_boost_round = modeling.tune_hyperparameters_xgboost(
         X_train_ab,
         y_train_ab,
         param_grid=param_grid,
@@ -453,7 +457,7 @@ def main(args):
         None,  # No validation set
         None,  # No validation set
         params=base_params,
-        num_boost_round=args.num_boost_round_train,
+        num_boost_round=num_boost_round,
         early_stopping_rounds=0,  # Pass 0 to disable early stopping
         verbose_eval=100,
     )
