@@ -40,4 +40,13 @@ class Config:
 
     FORCE_OVERRIDE = False
 
+    # WEATHER_COLUMNS_TO_USE: Defines the list of exogenous weather features to be used
+    # across different models and datasets (BDGP2 and Kaggle).
+    # These names are considered canonical. Data preprocessing scripts are responsible
+    # for loading raw weather data and renaming their relevant columns to these exact names
+    # before they are passed to feature engineering.
+    # Example names: "airTemperature", "windSpeed", "relativeHumidity", "dewTemperature",
+    # "globalSolarRadiation", "directSolarRadiation", "diffuseSolarRadiation", "rainfall".
+    # The model trained on BDGP2 data will only use these features, and the Kaggle
+    # prediction pipeline will also be restricted to these features from the Kaggle dataset.
     WEATHER_COLUMNS_TO_USE = ["airTemperature", "windSpeed"]  # , "dewTemperature"

@@ -332,6 +332,48 @@ def load_weather_data(
     df_weather_hourly = df_weather_hourly.join(df_dewpoint_hourly, how="left")
     df_weather_hourly = df_weather_hourly.join(df_rainfall_hourly, how="left")
 
+    # --- Filter and rename weather columns based on Config.WEATHER_COLUMNS_TO_USE ---
+    from src.config import Config # Make sure Config is imported
+
+    # Mapping from names in Config.WEATHER_COLUMNS_TO_USE to names in df_weather_hourly
+    config_to_df_name_map = {
+        "airTemperature": "temperature",
+        "windSpeed": "wind_speed",
+        "dewTemperature": "dewpoint_temp_daily",
+        "relativeHumidity": "humidity",
+        "globalSolarRadiation": "global_solar_rad",
+        "directSolarRadiation": "direct_solar_rad",
+        "diffuseSolarRadiation": "diffuse_solar_rad",
+        "rainfall": "rainfall_daily",
+    }
+
+    selected_df_columns = []
+    rename_map = {}
+
+    for config_name in Config.WEATHER_COLUMNS_TO_USE:
+        if config_name in config_to_df_name_map:
+            df_col_name = config_to_df_name_map[config_name]
+            if df_col_name in df_weather_hourly.columns:
+                selected_df_columns.append(df_col_name)
+                if df_col_name != config_name: # Only rename if different
+                    rename_map[df_col_name] = config_name
+            else:
+                print(f"Warning: Weather column '{df_col_name}' (mapped from '{config_name}') not found in Kaggle weather data. Skipping.")
+        else:
+            print(f"Warning: Weather column name '{config_name}' from Config.WEATHER_COLUMNS_TO_USE has no defined mapping for Kaggle data. Skipping.")
+
+    if not selected_df_columns:
+        print("Warning: No weather columns selected based on Config.WEATHER_COLUMNS_TO_USE. Proceeding without weather features from Kaggle dataset.")
+        # Return an empty DataFrame with the original index if no weather columns are selected.
+        # This ensures that the merge operation in preprocess_data_building doesn't fail
+        # but results in no weather columns being added.
+        df_weather_hourly = pd.DataFrame(index=df_weather_hourly.index)
+    else:
+        df_weather_hourly = df_weather_hourly[selected_df_columns]
+        if rename_map:
+            df_weather_hourly = df_weather_hourly.rename(columns=rename_map)
+        print(f"Filtered Kaggle weather data to use columns: {df_weather_hourly.columns.tolist()} based on Config.")
+
     return df_weather_hourly
 
 
