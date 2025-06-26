@@ -79,12 +79,15 @@ def engineer_features(
     is_weekday = ~df_eng.index.dayofweek.isin([5, 6])
     # Assuming standard office hours (e.g., 8 AM to 5 PM)
     is_workhour = (df_eng.index.hour >= 8) & (df_eng.index.hour <= 17)
-    is_not_holiday = (
-        df_eng["is_public_holiday"] == 0
-        if "is_public_holiday" in df_eng.columns
-        else True
-    )
-    df_eng["is_working_hour"] = is_weekday & is_workhour & is_not_holiday
+    if "is_public_holiday" in df_eng.columns:
+        is_not_holiday = (
+            df_eng["is_public_holiday"] == 0
+            if "is_public_holiday" in df_eng.columns
+            else True
+        )
+        df_eng["is_working_hour"] = is_weekday & is_workhour & is_not_holiday
+    else:
+        df_eng["is_working_hour"] = is_weekday & is_workhour
 
     # convert hour_of_day, day_of_week, month to categorical
     df_eng["hour_of_day"] = df_eng["hour_of_day"].astype("category")
@@ -245,16 +248,12 @@ def engineer_features(
         df_eng["day_before_holiday"] = (
             df_eng["is_public_holiday"].shift(-1).fillna(0).astype("category")
         )
+        df_eng["is_public_holiday"] = df_eng["is_public_holiday"].astype("category")
         # df_eng["day_after_holiday"] = (
         #     df_eng["is_public_holiday"].shift(1).fillna(0).astype("category")
         # )
-    else:
-        print(
-            "Warning: 'is_public_holiday' column not found. Skipping holiday features."
-        )
 
-    df_eng["is_working_hour"] = df_eng["is_working_hour"].astype("category")
-    df_eng["is_public_holiday"] = df_eng["is_public_holiday"].astype("category")
+    # df_eng["is_working_hour"] = df_eng["is_working_hour"].astype("category")
 
     return df_eng
 
