@@ -392,7 +392,7 @@ def main():
 
     # Check if test.csv exists
     # test_csv_path = "test_xgboost7.csv"
-    test_csv_path = "results/test_timegpt_xgboost.csv"
+    test_csv_path = "results/combined_predictions_20250627_195405.csv"
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")
         return

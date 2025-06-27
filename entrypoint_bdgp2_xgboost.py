@@ -30,4 +30,4 @@ if __name__ == "__main__":
     raw_kaggle_df = main_xgboost_bdgp2(
         run_hyperparameter_tuning=True, training_mode="finetune"
     )
-    main_xgboost_kaggle()
+    main_xgboost_kaggle(raw_kaggle_df)

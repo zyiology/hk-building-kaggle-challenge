@@ -140,7 +140,7 @@ def main(run_hyperparameter_tuning=True, training_mode="finetune"):
         logger.info("--- Running in finetune mode ---")
         # 1. Train on BDGP2
         logger.info("[3/5] Engineering features for BDGP2 data...")
-        bdgp2_df_feat = feature_engineering.engineer_features(bdgp2_df)
+        bdgp2_df_feat, _ = feature_engineering.engineer_features(bdgp2_df)
         bdgp2_df_feat_cleaned = bdgp2_df_feat.dropna()
         logger.info(
             f"BDGP2 data shape after feature engineering and NaN drop: {bdgp2_df_feat_cleaned.shape}"
@@ -166,7 +166,7 @@ def main(run_hyperparameter_tuning=True, training_mode="finetune"):
 
         # 2. Fine-tune on Kaggle
         logger.info("[5/5] Continuing training on Kaggle data...")
-        kaggle_df_feat = feature_engineering.engineer_features(kaggle_df)
+        kaggle_df_feat, _ = feature_engineering.engineer_features(kaggle_df)
         kaggle_df_feat_cleaned = kaggle_df_feat.dropna()
         logger.info(
             f"Kaggle data shape after feature engineering and NaN drop: {kaggle_df_feat_cleaned.shape}"
@@ -196,7 +196,7 @@ def main(run_hyperparameter_tuning=True, training_mode="finetune"):
         logger.info(f"Combined data shape: {combined_df.shape}")
 
         logger.info("[4/4] Engineering features and training on combined data...")
-        combined_df_feat = feature_engineering.engineer_features(combined_df)
+        combined_df_feat, _ = feature_engineering.engineer_features(combined_df)
         combined_df_feat_cleaned = combined_df_feat.dropna()
         logger.info(
             f"Combined data shape after feature engineering and NaN drop: {combined_df_feat_cleaned.shape}"

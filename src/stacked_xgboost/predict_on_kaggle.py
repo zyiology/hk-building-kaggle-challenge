@@ -142,7 +142,7 @@ def generate_submission_predictions(
     # This is a potential weak point if feature set changes.
     # For now, assume engineer_features generates all necessary ones and we select non-target.
 
-    temp_feature_df_for_cols = feature_engineering.engineer_features(history_df)
+    temp_feature_df_for_cols, _ = feature_engineering.engineer_features(history_df)
     model_feature_names = [
         col for col in temp_feature_df_for_cols.columns if col != Config.TARGET_COL
     ]
@@ -175,7 +175,7 @@ def generate_submission_predictions(
 
         # Re-run feature engineering on the combined (rolling) window
         # This ensures lags and rolling features are correctly calculated based on available history + current exog
-        df_feat_eng_step = feature_engineering.engineer_features(combined_for_fe)
+        df_feat_eng_step, _ = feature_engineering.engineer_features(combined_for_fe)
 
         model_feature_names = model.feature_names
         if model_feature_names is None:
