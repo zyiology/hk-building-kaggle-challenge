@@ -73,7 +73,7 @@ def load_historical_data(building_id):
     df = df.set_index("datetime").sort_index()
 
     # Resample to hourly data (taking mean of 15-minute intervals)
-    df_hourly = df.resample("H").agg({"total_cooling_load": "mean"}).dropna()
+    df_hourly = df.resample("h").agg({"total_cooling_load": "mean"}).dropna()
     # df_hourly = df.resample("H").sum()
 
     print(f"  Processed {len(df_hourly)} hourly records")
@@ -304,10 +304,10 @@ def create_combined_plot(historical_data_dict, predictions_dict, save_path=None)
 
 
 def only_plot_predictions():
-    test_csv_path = "results/test_bdg2_ab2.csv"
+    test_csv_path = "results/test_xgboost_stacked.csv"
     test_csv_path2 = "results/test_timegpt_edit.csv"
-    label1 = "bdg2"
-    label2 = "oldtimegptedit"
+    label1 = "xgboost stacked"
+    label2 = "timegptedit"
 
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")
@@ -392,7 +392,7 @@ def main():
 
     # Check if test.csv exists
     # test_csv_path = "test_xgboost7.csv"
-    test_csv_path = "results/xgboost_pooled/all_buildings_predictions.csv"
+    test_csv_path = "results/test_timegpt_xgboost.csv"
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")
         return
@@ -464,5 +464,5 @@ def main():
 
 
 if __name__ == "__main__":
-    # main()
-    only_plot_predictions()
+    main()
+    # only_plot_predictions()
