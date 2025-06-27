@@ -280,7 +280,7 @@ def preprocess_bdgp2_data():
         chilled_water_long_df = chilled_water_df.melt(
             id_vars=["timestamp"],
             var_name="unique_id",
-            value_name="total_cooling_load",  # Renamed to total_cooling_load
+            value_name="y",  # Renamed to y
         )
         chilled_water_long_df.rename(columns={"timestamp": "ds"}, inplace=True)
         logger.info(
@@ -355,15 +355,7 @@ def preprocess_bdgp2_data():
     weather_df.rename(columns=Config.WEATHER_COLUMN_MAPPING, inplace=True)
 
     logger.info("Processing BDGP2 weather data for missing timestamps...")
-    weather_df = handle_weather_missing_timestamps(
-        weather_df
-    )  # Uses Config.WEATHER_COLUMNS_TO_USE internally
-
-    # Forward fill remaining NaNs in selected weather data
-    # if Config.WEATHER_COLUMNS_TO_USE:
-    #     weather_df[Config.WEATHER_COLUMNS_TO_USE] = weather_df.groupby("site_id")[
-    #         Config.WEATHER_COLUMNS_TO_USE
-    #     ].ffill()
+    weather_df = handle_weather_missing_timestamps(weather_df)
 
     logger.info("Merging BDGP2 chilled water and weather data...")
     merged_df = pd.merge(

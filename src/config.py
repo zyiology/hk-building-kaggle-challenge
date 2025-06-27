@@ -5,7 +5,7 @@ from neuralforecast.losses.pytorch import MAE
 class Config:
     PROJECT_ROOT = Path(__file__).resolve().parent.parent
     print(f"Project root directory: {PROJECT_ROOT}")
-    MODEL_SAVE_PATH = PROJECT_ROOT / "nhits_model_NODEWPOINT"
+    # MODEL_SAVE_PATH = PROJECT_ROOT / "nhits_model_NODEWPOINT"
     IDS_TO_SKIP_PATH = PROJECT_ROOT / "src" / "nhits" / "ids_to_skip.csv"
     RESULTS_DIR = PROJECT_ROOT / "results" / "figures"
     static_df_csv_path = PROJECT_ROOT / "data" / "static_df_all.csv"
@@ -58,5 +58,41 @@ class Config:
     }
     EXO_WEATHER_COLUMNS = list(WEATHER_COLUMN_MAPPING.values())
     EXO_WEATHER_COLUMNS_BDGP2 = list(WEATHER_COLUMN_MAPPING.keys())
-    OTHER_COLUMN_MAPPING = {"ds": "timestamp", "unique_id": "building_id"}
+    OTHER_COLUMN_MAPPING = {
+        "unique_id": "building_id",
+        "timestamp": "ds",
+        "total_cooling_load": "y",
+        "record_timestamp": "ds",
+    }
     EXO_OTHER_COLUMNS = ["building_id"]
+
+    MODEL_OUTPUT_DIR = Path("results/xgboost_stacked/")
+    BDGP2_XGB_MODEL_FILEPATH = MODEL_OUTPUT_DIR / "bdgp2_xgb_model.json"
+    BDGP2_PREPROCESSED_DATA_SAVE_PATH = (
+        MODEL_OUTPUT_DIR / "preprocessed_bdgp2_data_for_training.csv"
+    )
+    BDGP2_FEATURE_ENGINEERED_DATA_SAVE_PATH = (
+        MODEL_OUTPUT_DIR / "feature_engineered_bdgp2_data_for_training.csv"
+    )
+    KAGGLE_PREPROCESSED_DATA_SAVE_PATH = (
+        MODEL_OUTPUT_DIR / "preprocessed_kaggle_data_for_training.csv"
+    )
+
+    REQUIRED_COLUMNS = ["building_id", "y"]
+    INDEX_NAME = "ds"
+    TARGET_COL = "y"  # The target column for training and evaluation
+
+    # Define file paths (assuming the script is run from the project root or paths are adjusted accordingly)
+    KAGGLE_BUILDING_COOLING_LOAD_PATH = {
+        "A": "data/cooling_load_calculated/Building_A_summary_table.csv",
+        "B": "data/cooling_load_calculated/Building_B_summary_table.csv",
+        "C": "data/cooling_load_calculated/Building_C_summary_table.csv",
+        "D": "data/cooling_load_calculated/Building_D_summary_table.csv",
+    }
+
+    PREDICTION_DATES = {
+        "A": ["2025-01-01 00:00:00", "2025-01-30 23:00:00"],
+        "B": ["2025-01-01 00:00:00", "2025-01-30 23:00:00"],
+        "C": ["2024-06-01 00:00:00", "2024-06-30 23:00:00"],
+        "D": ["2024-06-01 00:00:00", "2024-06-30 23:00:00"],
+    }
