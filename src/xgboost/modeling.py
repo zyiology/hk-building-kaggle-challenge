@@ -81,9 +81,10 @@ def tune_hyperparameters_xgboost(
     early_stopping_rounds=50,
     min_valid_folds=2,
     handle_zero_range="skip",
-    cv_strategy="adaptive",  # New parameter
-    n_splits=5,  # New parameter
-    test_size=None,  # New parameter
+    cv_strategy="adaptive",
+    n_splits=5,
+    test_size=None,
+    pretrained_model=None,
 ):
     """
     Performs hyperparameter tuning for XGBoost with intelligent CV split handling.
@@ -98,12 +99,21 @@ def tune_hyperparameters_xgboost(
         early_stopping_rounds (int): Early stopping rounds.
         min_valid_folds (int): Minimum valid folds required.
         handle_zero_range (str): How to handle zero-range validation sets.
-        cv_strategy (str): CV strategy - 'adaptive', 'stratified', or 'standard'
-        n_splits (int): Number of CV splits
+        cv_strategy (str): CV strategy - 'adaptive', 'stratified', or 'standard'.
+            - 'standard': Uses scikit-learn's TimeSeriesSplit. Simple and fast, but may yield
+                          validation folds with no variance in the target (e.g., all zeros),
+                          making them unsuitable for evaluation.
+            - 'adaptive': (Default) Aims to find `n_splits` validation folds that have sufficient
+                          variance in the target variable. It's a robust strategy against datasets
+                          with long periods of inactivity (like zero cooling load).
+            - 'stratified': Attempts to create folds where the validation sets have a similar
+                            distribution of the target variable, leading to more consistent
+                            evaluation across folds.
+        n_splits (int): Number of CV splits.
         test_size (int): Size of validation set (None for auto)
 
     Returns:
-        tuple: (best_params, results_df)
+        tuple: (best_params, results_df, best_num_boost_round)
     """
     if default_params is None:
         default_params = {}
@@ -202,6 +212,7 @@ def tune_hyperparameters_xgboost(
                     num_boost_round=num_boost_round,
                     early_stopping_rounds=early_stopping_rounds,
                     verbose_eval=False,
+                    pretrained_model=pretrained_model,
                 )
 
                 fold_best_iterations.append(model.best_iteration)

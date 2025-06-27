@@ -3,6 +3,7 @@ import logging
 import os
 from src.xgboost.train_pooled import main as main_xgboost
 from src.lightgbm.train_pooled import main as main_lightgbm
+from datetime import datetime
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
@@ -154,7 +155,9 @@ if __name__ == "__main__":
     # Determine MODEL_DIR and log file name based on model_type
     if args.model_type == "xgboost":
         MODEL_DIR = "results/xgboost_pooled/"
-        log_file_name = "xgboost_training_pooled.log"
+        log_file_name = (
+            f"xgboost_training_pooled_{datetime.now().strftime('%Y%m%d-%H%M%S')}.log"
+        )
     elif args.model_type == "lightgbm":
         MODEL_DIR = "results/lightgbm_pooled/"
         log_file_name = "lightgbm_training_pooled.log"

@@ -11,6 +11,7 @@ import pandas as pd
 # from sklearn.model_selection import TimeSeriesSplit
 
 from src.xgboost import data_preprocessing, feature_engineering, modeling
+from src.config import Config
 
 # Define constants for data paths
 BUILDING_A_DATA = "data/cooling_load_calculated/Building_A_summary_table.csv"
@@ -18,6 +19,11 @@ BUILDING_B_DATA = "data/cooling_load_calculated/Building_B_summary_table.csv"
 BUILDING_C_DATA = "data/cooling_load_calculated/Building_C_summary_table.csv"
 BUILDING_D_DATA = "data/cooling_load_calculated/Building_D_summary_table.csv"
 BUILDING_X_DATA = "data/cooling_load_calculated/Building_X.csv"
+
+TIMEGPT_A_DATA = "data/timegpt_cached/timegpt_features_building_A.csv"
+TIMEGPT_B_DATA = "data/timegpt_cached/timegpt_features_building_B.csv"
+TIMEGPT_C_DATA = "data/timegpt_cached/timegpt_features_building_C.csv"
+TIMEGPT_D_DATA = "data/timegpt_cached/timegpt_features_building_D.csv"
 
 MODEL_DIR = "results/xgboost_pooled/"
 BASE_MODEL_PATH = os.path.join(MODEL_DIR, "base_model.json")
@@ -27,7 +33,7 @@ SUBMISSION_FILE_PATH = "test.csv"  # Deliverable
 ALL_PREDICTIONS_PATH = os.path.join(MODEL_DIR, "all_buildings_predictions.csv")
 
 
-TARGET_COL = "total_cooling_load"
+# TARGET_COL = "total_cooling_load"
 
 logger = logging.getLogger(__name__)
 
@@ -42,12 +48,12 @@ def predict_walk_forward(
     initial_df_raw,
     n_periods,
     building_id,
-    feature_engineering_fn,
-    target_col,
     feature_columns,
     weather_cols,
     holiday_col,
     building_id_target_dtype,  # Added to pass the dtype for 'building_id'
+    timegpt_df=None,
+    timegpt_start_date=None,
 ):
     logger.info(
         f"Starting walk-forward prediction for building {building_id} for {n_periods} periods."
@@ -55,23 +61,32 @@ def predict_walk_forward(
 
     # find the last timestamp for which cooling_load is not NaN
     last_timestamp = initial_df_raw.index[-1]
-    while pd.isna(initial_df_raw.loc[last_timestamp, target_col]):
+    while pd.isna(initial_df_raw.loc[last_timestamp, Config.TARGET_COL]):
         last_timestamp -= pd.Timedelta(hours=1)
         if last_timestamp < initial_df_raw.index[0]:
             raise ValueError(
                 "No valid last timestamp found with non-NaN target_col. Exiting prediction."
             )
 
+    # find the first timestamp for which cooling_load is not NaN
+    first_timestamp = initial_df_raw.index[0]
+    while pd.isna(initial_df_raw.loc[first_timestamp, Config.TARGET_COL]):
+        first_timestamp += pd.Timedelta(hours=1)
+        if first_timestamp > initial_df_raw.index[-1]:
+            raise ValueError(
+                "No valid first timestamp found with non-NaN target_col. Exiting prediction."
+            )
+
     logger.info(
-        f"Last valid timestamp with non-NaN {target_col} for building {building_id} is {last_timestamp}."
+        f"Last valid timestamp with non-NaN {Config.TARGET_COL} for building {building_id} is {last_timestamp}."
     )
 
     # get the timestamp 200 hours before the last timestamp, to get the range to save history_df
-    history_start_timestamp = last_timestamp - pd.Timedelta(hours=200)
+    # history_start_timestamp = last_timestamp - pd.Timedelta(hours=200)
 
     # history_df is the DataFrame we will use to generate features
     # should contain all rows up to the last timestamp
-    history_df = initial_df_raw.loc[history_start_timestamp:last_timestamp].copy()
+    history_df = initial_df_raw.loc[first_timestamp:last_timestamp].copy()
     if not isinstance(history_df.index, pd.DatetimeIndex):
         logger.warning(
             "initial_df_raw does not have a DatetimeIndex. Attempting conversion."
@@ -101,7 +116,7 @@ def predict_walk_forward(
         new_row = pd.DataFrame(
             index=[current_prediction_timestamp], columns=history_df.columns
         )
-        new_row[target_col] = np.nan
+        new_row[Config.TARGET_COL] = np.nan
         # Fill exogenous features from initial_df_raw if available, else from future_exog
         for col in weather_cols:
             if (
@@ -160,10 +175,21 @@ def predict_walk_forward(
         history_plus_new = pd.concat([history_df, new_row])
 
         # Run feature engineering on the full history (including the new row)
-        features_all = feature_engineering_fn(history_plus_new.copy())
+        features_all, new_df_timegpt = feature_engineering.engineer_features(
+            history_plus_new.copy(),
+            only_engineer_last_row=True,
+            timegpt_df=timegpt_df,
+            timegpt_start_date=timegpt_start_date,
+        )
+
+        if new_df_timegpt is not None:
+            logger.info(
+                f"New TimeGPT DataFrame generated for building {building_id} at timestamp {current_prediction_timestamp}."
+            )
+            timegpt_df = new_df_timegpt
 
         # Extract the last row (the one to predict)
-        X_pred = features_all.iloc[[-1]].drop(target_col, errors="ignore")
+        X_pred = features_all.iloc[[-1]].drop(Config.TARGET_COL, errors="ignore")
         X_pred["building_id"] = building_id
         X_pred["building_id"] = X_pred["building_id"].astype("category")
 
@@ -189,7 +215,9 @@ def predict_walk_forward(
         )
 
         # Update history_df with the new prediction and exogenous features for next step
-        history_df.loc[current_prediction_timestamp, target_col] = prediction_value
+        history_df.loc[current_prediction_timestamp, Config.TARGET_COL] = (
+            prediction_value
+        )
         for col in weather_cols:
             if col in new_row.columns:
                 history_df.loc[current_prediction_timestamp, col] = new_row.loc[
@@ -253,25 +281,31 @@ def main(args):
     logger.info(f"Script arguments: {args}")
 
     logger.info("Phase 1: Data Preparation & Feature Engineering")
+
+    df_timegpt_a = data_preprocessing.load_timegpt_data(TIMEGPT_A_DATA)
+    df_timegpt_b = data_preprocessing.load_timegpt_data(TIMEGPT_B_DATA)
+    df_timegpt_c = data_preprocessing.load_timegpt_data(TIMEGPT_C_DATA)
+    df_timegpt_d = data_preprocessing.load_timegpt_data(TIMEGPT_D_DATA)
+
     df_a_raw, df_a_with_data = data_preprocessing.preprocess_data_building(
-        BUILDING_A_DATA
+        BUILDING_A_DATA, df_timegpt_a
     )
     # cut the first month data from A away
-    df_a_raw = df_a_raw[df_a_raw.index >= "2024-02-01"]
-    df_a_with_data = df_a_with_data[df_a_with_data.index >= "2024-02-01"]
+    # df_a_raw = df_a_raw[df_a_raw.index >= "2024-02-01"]
+    # df_a_with_data = df_a_with_data[df_a_with_data.index >= "2024-02-01"]
 
     df_b_raw, df_b_with_data = data_preprocessing.preprocess_data_building(
-        BUILDING_B_DATA
+        BUILDING_B_DATA, df_timegpt_b
     )
     df_c_raw, df_c_with_data = data_preprocessing.preprocess_data_building(
-        BUILDING_C_DATA
+        BUILDING_C_DATA, df_timegpt_c
     )
     df_d_raw, df_d_with_data = data_preprocessing.preprocess_data_building(
-        BUILDING_D_DATA
+        BUILDING_D_DATA, df_timegpt_d
     )
-    df_x_raw, df_x_with_data = data_preprocessing.preprocess_data_building(
-        BUILDING_X_DATA
-    )
+    # df_x_raw, df_x_with_data = data_preprocessing.preprocess_data_building(
+    #     BUILDING_X_DATA
+    # )
 
     # Add building_id
     df_a_with_data["building_id"] = "A"
@@ -282,21 +316,21 @@ def main(args):
 
     # Engineer features separately to ensure target-derived features are building-specific
     logger.info("Engineering features for Building A...")
-    df_a_eng = feature_engineering.engineer_features(df_a_with_data)
+    df_a_eng, _ = feature_engineering.engineer_features(df_a_with_data)
 
     logger.info("Engineering features for Building B...")
-    df_b_eng = feature_engineering.engineer_features(df_b_with_data)
+    df_b_eng, _ = feature_engineering.engineer_features(df_b_with_data)
 
     # Combine A and B after feature engineering
     df_ab_eng = pd.concat([df_a_eng, df_b_eng], ignore_index=False)
     df_ab_eng["building_id"] = df_ab_eng["building_id"].astype("category")
 
     logger.info("Engineering features for Building C...")
-    df_c_eng = feature_engineering.engineer_features(df_c_with_data)
+    df_c_eng, _ = feature_engineering.engineer_features(df_c_with_data)
     df_c_eng["building_id"] = df_c_eng["building_id"].astype("category")
 
     logger.info("Engineering features for Building D...")
-    df_d_eng = feature_engineering.engineer_features(df_d_with_data)
+    df_d_eng, _ = feature_engineering.engineer_features(df_d_with_data)
     df_d_eng["building_id"] = df_d_eng["building_id"].astype("category")
 
     # logger.info("Engineering features for Building X...")
@@ -311,34 +345,34 @@ def main(args):
     # This prevents the model from training on data points with unknown outcomes.
 
     logger.info(f"Initial rows in combined A&B data: {len(df_ab_eng)}")
-    df_ab_eng.dropna(subset=[TARGET_COL], inplace=True)
+    df_ab_eng.dropna(subset=[Config.TARGET_COL], inplace=True)
     logger.info(f"Rows after dropping NaNs in target for A&B: {len(df_ab_eng)}")
 
     logger.info(f"Initial rows in ABX data: {len(df_ab_eng)}")
-    df_ab_eng.dropna(subset=[TARGET_COL], inplace=True)
+    df_ab_eng.dropna(subset=[Config.TARGET_COL], inplace=True)
     logger.info(f"Rows after dropping NaNs in target for ABX: {len(df_ab_eng)}")
 
     logger.info(f"Initial rows in C data: {len(df_c_eng)}")
-    df_c_eng.dropna(subset=[TARGET_COL], inplace=True)
+    df_c_eng.dropna(subset=[Config.TARGET_COL], inplace=True)
     logger.info(f"Rows after dropping NaNs in target for C: {len(df_c_eng)}")
 
     logger.info(f"Initial rows in D data: {len(df_d_eng)}")
-    df_d_eng.dropna(subset=[TARGET_COL], inplace=True)
+    df_d_eng.dropna(subset=[Config.TARGET_COL], inplace=True)
     logger.info(f"Rows after dropping NaNs in target for D: {len(df_d_eng)}")
 
     logger.info("Data preparation and cleaning complete. Ready for model training.")
 
-    y_ab = df_ab_eng[TARGET_COL]
-    X_ab = df_ab_eng.drop(columns=[TARGET_COL])
+    y_ab = df_ab_eng[Config.TARGET_COL]
+    X_ab = df_ab_eng.drop(columns=[Config.TARGET_COL])
 
-    y_ab_x = df_ab_eng[TARGET_COL]
-    X_ab_x = df_ab_eng.drop(columns=[TARGET_COL])
+    # y_ab_x = df_ab_eng[TARGET_COL]
+    # X_ab_x = df_ab_eng.drop(columns=[TARGET_COL])
 
-    y_c = df_c_eng[TARGET_COL]
-    X_c = df_c_eng.drop(columns=[TARGET_COL])
+    y_c = df_c_eng[Config.TARGET_COL]
+    X_c = df_c_eng.drop(columns=[Config.TARGET_COL])
 
-    y_d = df_d_eng[TARGET_COL]
-    X_d = df_d_eng.drop(columns=[TARGET_COL])
+    y_d = df_d_eng[Config.TARGET_COL]
+    X_d = df_d_eng.drop(columns=[Config.TARGET_COL])
 
     common_model_features = X_ab.columns.tolist()
     X_c = X_c.reindex(columns=common_model_features, fill_value=0)
@@ -561,36 +595,35 @@ def main(args):
     final_model_d.load_model(MODEL_D_FINETUNED_PATH)
 
     logger.info("Generating predictions for Building A...")
-    preds_a = predict_walk_forward(
-        final_base_model,
-        df_a_raw.copy(),
-        30 * 24,
-        "A",
-        feature_engineering.engineer_features,
-        TARGET_COL,
-        common_model_features,
-        weather_cols_for_ffill,
-        holiday_col_for_ffill,
-        building_id_dtype_for_pred,
-    )
-    all_building_predictions.extend(preds_a)
+    # preds_a = predict_walk_forward(
+    #     final_base_model,
+    #     df_a_raw.copy(),
+    #     30 * 24,
+    #     "A",
+    #     common_model_features,
+    #     weather_cols_for_ffill,
+    #     holiday_col_for_ffill,
+    #     building_id_dtype_for_pred,
+    #     timegpt_df=df_timegpt_a,
+    # )
+    # all_building_predictions.extend(preds_a)
 
-    logger.info("Generating predictions for Building B...")
-    # building b's data ends on 2024-12-21, so we need to predict 10 extra days
-    # to match the 30-day prediction window
-    preds_b = predict_walk_forward(
-        final_base_model,
-        df_b_raw.copy(),
-        41 * 24,
-        "B",
-        feature_engineering.engineer_features,
-        TARGET_COL,
-        common_model_features,
-        weather_cols_for_ffill,
-        holiday_col_for_ffill,
-        building_id_dtype_for_pred,
-    )
-    all_building_predictions.extend(preds_b)
+    # logger.info("Generating predictions for Building B...")
+    # # building b's data ends on 2024-12-21, so we need to predict 10 extra days
+    # # to match the 30-day prediction window
+    # preds_b = predict_walk_forward(
+    #     final_base_model,
+    #     df_b_raw.copy(),
+    #     41 * 24,
+    #     "B",
+    #     common_model_features,
+    #     weather_cols_for_ffill,
+    #     holiday_col_for_ffill,
+    #     building_id_dtype_for_pred,
+    #     timegpt_df=df_timegpt_b,
+    #     # timegpt_start_date="2024-06-28 00:00:00",  # Start date for TimeGPT features
+    # )
+    # all_building_predictions.extend(preds_b)
 
     logger.info("Generating predictions for Building C...")
     preds_c = predict_walk_forward(
@@ -598,12 +631,11 @@ def main(args):
         df_c_raw.copy(),
         30 * 24,
         "C",
-        feature_engineering.engineer_features,
-        TARGET_COL,
         common_model_features,
         weather_cols_for_ffill,
         holiday_col_for_ffill,
         building_id_dtype_for_pred,
+        timegpt_df=df_timegpt_c,
     )
     all_building_predictions.extend(preds_c)
 
@@ -613,12 +645,11 @@ def main(args):
         df_d_raw.copy(),
         30 * 24,
         "D",
-        feature_engineering.engineer_features,
-        TARGET_COL,
         common_model_features,
         weather_cols_for_ffill,
         holiday_col_for_ffill,
         building_id_dtype_for_pred,
+        timegpt_df=df_timegpt_d,
     )
     all_building_predictions.extend(preds_d)
 
@@ -627,64 +658,7 @@ def main(args):
         predictions_df["prediction_time"] = pd.to_datetime(
             predictions_df["prediction_time"]
         )
-        # submission_df = predictions_df.copy()
 
-        # # Sort by building_id and prediction_time to ensure proper ordering
-        # submission_df = submission_df.sort_values(["building_id", "prediction_time"])
-
-        # # for building A and B, remove any rows that are before 2025-01-01 00:00 or after 2025-01-30 23:00
-        # # for building C and D, remove any rows that are before 2025-06-01 00:00 or after 2025-06-30 23:00
-        # submission_df = submission_df[
-        #     (
-        #         (
-        #             (submission_df["building_id"].isin(["A", "B"]))
-        #             & (
-        #                 (submission_df["prediction_time"] >= "2025-01-01 00:00")
-        #                 & (submission_df["prediction_time"] <= "2025-01-30 23:00")
-        #             )
-        #         )
-        #         | (
-        #             (submission_df["building_id"].isin(["C", "D"]))
-        #             & (
-        #                 (submission_df["prediction_time"] >= "2024-06-01 00:00")
-        #                 & (submission_df["prediction_time"] <= "2024-06-30 23:00")
-        #             )
-        #         )
-        #     )
-        # ]
-
-        # # check that there are 720 rows for each building
-        # for building in ["A", "B", "C", "D"]:
-        #     building_rows = submission_df[
-        #         submission_df["building_id"].str.startswith(building)
-        #     ]
-        #     if len(building_rows) != 720:
-        #         logger.warning(
-        #             f"Building {building} has {len(building_rows)} rows, expected 720."
-        #         )
-        #     else:
-        #         logger.info(
-        #             f"Building {building} has {len(building_rows)} rows as expected."
-        #         )
-
-        # # Transform building_id from 'A', 'B', 'C', 'D' to 'BuildingA_1', 'BuildingB_1', etc.
-        # # with incrementing indices for each timestamp within each building
-        # submission_df["row_number"] = (
-        #     submission_df.groupby("building_id").cumcount() + 1
-        # )
-        # submission_df["building_id"] = submission_df.apply(
-        #     lambda row: f"Building{row['building_id']}_{row['row_number']}", axis=1
-        # )
-
-        # # Drop the helper column
-        # submission_df = submission_df.drop("row_number", axis=1)
-
-        # submission_df.to_csv(
-        #     SUBMISSION_FILE_PATH,
-        #     index=False,
-        #     columns=["building_id", "prediction_time", "predicted_load"],
-        # )
-        # logger.info(f"Submission predictions for C & D saved to {SUBMISSION_FILE_PATH}")
         predictions_df.to_csv(ALL_PREDICTIONS_PATH, index=False)
         logger.info(
             f"All building predictions (A,B,C,D) saved to {ALL_PREDICTIONS_PATH}"

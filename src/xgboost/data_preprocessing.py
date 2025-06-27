@@ -1,6 +1,7 @@
 import pandas as pd
 import numpy as np
 import logging
+from src.config import Config
 
 logger = logging.getLogger(__name__)
 
@@ -38,9 +39,9 @@ def load_building_data(file_path):
 
     # Select cooling load columns and sum them
     cooling_load_cols = [col for col in df.columns if "cooling_load" in col]
-    df["total_cooling_load"] = df[cooling_load_cols].sum(axis=1)
+    df[Config.TARGET_COL] = df[cooling_load_cols].sum(axis=1)
 
-    df = df[["record_timestamp", "total_cooling_load"]]
+    df = df[["record_timestamp", Config.TARGET_COL]]
     df = df.set_index("record_timestamp")
 
     # Resample to hourly, summing the load
@@ -48,7 +49,7 @@ def load_building_data(file_path):
 
     # Resample to hourly, taking the mean
     # df_hourly = df.resample("H").mean()
-    df_hourly = df.resample("h").agg({"total_cooling_load": "mean"}).dropna()
+    df_hourly = df.resample("h").agg({Config.TARGET_COL: "mean"}).dropna()
 
     return df_hourly
 
@@ -407,7 +408,7 @@ def load_cyclone_data(file_path):
     return df_hourly[["is_cyclone"]]
 
 
-def merge_data(cooling_df, weather_df, holiday_df, cyclone_df):
+def merge_data(cooling_df, weather_df, holiday_df, cyclone_df) -> pd.DataFrame:
     """Merges cooling load, weather, and holiday data."""
     merged_df = weather_df.join(cooling_df, how="left")
     merged_df = merged_df.join(holiday_df, how="left")
@@ -426,7 +427,9 @@ def merge_data(cooling_df, weather_df, holiday_df, cyclone_df):
     return merged_df
 
 
-def preprocess_data_building(building_cooling_load_path):
+def preprocess_data_building(
+    building_cooling_load_path: str, timegpt_df: pd.DataFrame | None = None
+):
     """Main function to load, preprocess, and merge all data for Building A."""
     logger.info(
         f"Loading Building cooling load data from {building_cooling_load_path}..."
@@ -463,7 +466,7 @@ def preprocess_data_building(building_cooling_load_path):
     final_df_2024 = final_df[final_df.index.year == 2024]  # type: ignore
 
     # Also prepare data including Jan 2025 for later prediction if weather data is available
-    final_df_with_future_weather = final_df[
+    final_df_with_future_weather: pd.DataFrame = final_df[
         (final_df.index.year == 2024)  # type: ignore
         | ((final_df.index.year == 2025) & (final_df.index.month == 1))  # type: ignore
     ]
@@ -476,14 +479,34 @@ def preprocess_data_building(building_cooling_load_path):
     logger.info("\nLast 5 rows of 2024 data:")
     logger.info(final_df_2024.tail())
 
+    if timegpt_df is not None and not timegpt_df.empty:
+        # merge with final_df_with_future_weather
+        logger.info("Merging with TimeGPT data...")
+        final_df_with_future_weather = final_df_with_future_weather.merge(
+            timegpt_df, how="left", left_index=True, right_index=True
+        )
+
     # prepare data df by dropping rows with NaN in target column
-    final_df_with_data = final_df_with_future_weather.dropna(
-        subset=["total_cooling_load"]
-    )
+    final_df_with_data = final_df_with_future_weather.dropna(subset=[Config.TARGET_COL])
 
     # The function should return the dataframe that includes weather for the prediction period
     # if available, as feature engineering might need it for lags.
     return final_df_with_future_weather, final_df_with_data
+
+
+def load_timegpt_data(csv_file: str):
+    """Loads TimeGPT data from a CSV file."""
+    try:
+        df = pd.read_csv(csv_file)
+        df["record_timestamp"] = pd.to_datetime(df["record_timestamp"])
+        df = df.set_index("record_timestamp")
+        return df
+    except FileNotFoundError:
+        logger.error(f"TimeGPT data file not found at {csv_file}")
+        return None
+    except Exception as e:
+        logger.error(f"Error loading TimeGPT data: {e}")
+        return None
 
 
 if __name__ == "__main__":
