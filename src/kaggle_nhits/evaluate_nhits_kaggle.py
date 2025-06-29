@@ -1,0 +1,150 @@
+import pandas as pd
+import logging
+from sklearn.metrics import mean_absolute_error
+from neuralforecast import NeuralForecast
+from src.config import Config
+import matplotlib.pyplot as plt
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+
+def evaluate_model_on_set(
+    nf_model: NeuralForecast,
+    static_df: pd.DataFrame,  # Full static_df, nf will filter
+    ground_truth_df: pd.DataFrame,  # e.g. test_df or generalization_test_df
+    set_name: str,
+    history_df: pd.DataFrame,  # e.g. generalization_train_df
+):
+    """Predicts and evaluates the model on a given dataset."""
+    logger.info(f"Evaluating model on {set_name}...")
+
+    if ground_truth_df.empty:
+        logger.warning(f"{set_name} is empty. Skipping evaluation.")
+        return pd.DataFrame(), float("nan")
+
+    if history_df.empty:
+        logger.warning(
+            f"History DataFrame is empty for {set_name}. Skipping evaluation."
+        )
+        return pd.DataFrame(), float("nan")
+
+    # Filter static_df for unique_ids relevant to this evaluation set
+    # Prediction target IDs come from ground_truth_df (for futr_df prediction)
+    # or history_df (for df prediction)
+    relevant_ids = ground_truth_df["unique_id"].unique()
+    # if not history_df.empty:
+    #     relevant_ids = history_df["unique_id"].unique()
+    if set(relevant_ids) != set(history_df["unique_id"].unique()):
+        logger.warning("Unique ids in ground_truth_df and history_df do not match.")
+
+    # static_df_filtered_for_eval = static_df[static_df["unique_id"].isin(relevant_ids)]
+
+    # check for any missing
+    missing = nf_model.get_missing_future(futr_df=ground_truth_df, df=history_df)
+    if missing is not None and not missing.empty:
+        logger.warning(
+            f"Missing future exogenous data for {set_name}: {missing}. "
+            "This may affect predictions."
+        )
+
+    # Used for generalization: predict based on history_df, with future exog from ground_truth_df
+    predictions_df = nf_model.predict(
+        df=history_df,
+        futr_df=ground_truth_df,
+        static_df=static_df,
+    )
+
+    if not isinstance(predictions_df, pd.DataFrame):
+        raise ValueError(
+            f"Predictions for {set_name} are not a pandas DataFrame and could not be converted."
+        )
+
+    # Merge predictions with ground truth.
+    # ground_truth_df contains 'y', 'ds', 'unique_id' and future exogenous.
+    # predictions_df contains 'NHITS', 'ds', 'unique_id', and 'y' (copied from futr_df).
+    eval_df = pd.merge(
+        ground_truth_df,
+        predictions_df[
+            ["unique_id", "ds", "NHITS"]
+        ],  # Select only needed cols from prediction
+        on=["unique_id", "ds"],
+    )
+
+    if "y" not in eval_df.columns or "NHITS" not in eval_df.columns:
+        logger.error(
+            f"Merge for {set_name} failed or resulted in missing 'y' or 'NHITS' columns. Eval_df columns: {eval_df.columns}"
+        )
+        if (
+            "y_x" in eval_df.columns and "y_y" in eval_df.columns
+        ):  # common pandas merge issue
+            eval_df.rename(
+                columns={"y_x": "y"}, inplace=True
+            )  # y_x is from left table (ground_truth_df)
+        else:
+            return pd.DataFrame(), float("nan")
+
+    try:
+        mae = mean_absolute_error(eval_df["y"], eval_df["NHITS"])
+    except Exception as e:
+        logger.error(f"MAE calculation failed for {set_name}. {e}")
+        mae = float("nan")
+    logger.info(f"{set_name} MAE: {mae:.4f}")
+    return eval_df, mae
+
+
+def plot_forecasts_for_meter(
+    history_data: pd.DataFrame,  # DataFrame for the specific meter (ds, y)
+    eval_data: pd.DataFrame,  # DataFrame for the specific meter (ds, y, NHITS)
+    meter_id: str,
+    output_dir: Path,
+    plot_title_prefix: str,
+):
+    """Plots and saves forecast results for a single meter."""
+    plt.figure(figsize=(25, 10))
+
+    # Plot history
+    plt.plot(history_data["ds"], history_data["y"], label="History", color="blue")
+
+    # Plot ground truth for the forecast period
+    plt.plot(
+        eval_data["ds"],
+        eval_data["y"],
+        label="Ground Truth",
+        color="black",
+        linewidth=1.5,
+    )
+
+    # Plot predictions
+    plt.plot(
+        eval_data["ds"],
+        eval_data["NHITS"],
+        label="Prediction (NHITS)",
+        color="red",
+        linestyle="--",
+    )
+
+    plt.title(f"{plot_title_prefix} for Meter: {meter_id}")
+    plt.xlabel("Timestamp")
+    plt.ylabel(
+        "Chilledwater Demand"
+    )  # Consider making this configurable if target changes
+    plt.legend()
+    plt.grid(True, linestyle=":", alpha=0.7)
+    plt.tight_layout()
+
+    safe_meter_id = str(meter_id).replace("/", "_").replace("\\", "_")
+    filename_suffix = plot_title_prefix.lower().replace(" ", "_").replace(":", "")
+    plot_filename = f"meter_{safe_meter_id}_{filename_suffix}.png"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    plt.savefig(output_dir / plot_filename)
+    plt.close()
+    logger.debug(f"Saved plot: {output_dir / plot_filename}")
+
+# The evaluate_model_on_kaggle function below was an old exploratory function
+# and is not used by the current kaggle_nhits workflow.
+# It's removed to avoid confusion.
+
+if __name__ == "__main__":
+    # This script is intended to be used as a module.
+    pass

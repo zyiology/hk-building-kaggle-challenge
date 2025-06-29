@@ -5,13 +5,23 @@ from neuralforecast.losses.pytorch import MAE
 class Config:
     PROJECT_ROOT = Path(__file__).resolve().parent.parent
     print(f"Project root directory: {PROJECT_ROOT}")
-    # MODEL_SAVE_PATH = PROJECT_ROOT / "nhits_model_NODEWPOINT"
-    IDS_TO_SKIP_PATH = PROJECT_ROOT / "src" / "nhits" / "ids_to_skip.csv"
-    RESULTS_DIR = PROJECT_ROOT / "results" / "figures"
-    static_df_csv_path = PROJECT_ROOT / "data" / "static_df_all.csv"
+
+    # Original NHiTS paths (BDGP2)
+    NHITS_BDGP2_MODEL_SAVE_PATH = PROJECT_ROOT / "models" / "nhits_bdgp2_model"
+    NHITS_BDGP2_RESULTS_DIR = PROJECT_ROOT / "results" / "nhits_bdgp2" / "figures"
+    NHITS_BDGP2_STATIC_DF_CSV_PATH = PROJECT_ROOT / "data" / "nhits_bdgp2_static_df.csv"
+    NHITS_BDGP2_DATA_SPLITS_PKL_PATH = PROJECT_ROOT / "data" / "nhits_bdgp2_data_splits.pkl"
+    IDS_TO_SKIP_PATH = PROJECT_ROOT / "src" / "nhits" / "ids_to_skip.csv" # May not be used for Kaggle
+
+    # New NHiTS paths (Kaggle)
+    NHITS_KAGGLE_MODEL_SAVE_PATH = PROJECT_ROOT / "models" / "nhits_kaggle_model"
+    NHITS_KAGGLE_RESULTS_DIR = PROJECT_ROOT / "results" / "nhits_kaggle" / "figures"
+    NHITS_KAGGLE_STATIC_DF_CSV_PATH = PROJECT_ROOT / "data" / "nhits_kaggle_static_df.csv"
+    NHITS_KAGGLE_DATA_SPLITS_PKL_PATH = PROJECT_ROOT / "data" / "nhits_kaggle_data_splits.pkl"
+
 
     # Forecasting Parameters
-    HORIZON = 24 * 30  # Forecasting horizon (e.g., 30 days of hourly data)
+    HORIZON = 24 * 30  # Forecasting horizon (e.g., 30 days of hourly data). This matches Kaggle's longest prediction. Can be tuned.
     INPUT_SIZE_MULTIPLIER = 12  # Multiplier for horizon to get input_size
     INPUT_SIZE = INPUT_SIZE_MULTIPLIER * HORIZON
     GENERALIZATION_SET_RATIO = 0.05  # 5% of time series for generalization
@@ -58,6 +68,23 @@ class Config:
     }
     EXO_WEATHER_COLUMNS = list(WEATHER_COLUMN_MAPPING.values())
     EXO_WEATHER_COLUMNS_BDGP2 = list(WEATHER_COLUMN_MAPPING.keys())
+
+    # Define weather columns to be used for Kaggle NHiTS model
+    # These are the names *after* any renaming in the data loading step,
+    # and are the names the NHiTS model will expect in futr_exog_list.
+    EXO_WEATHER_COLUMNS_KAGGLE_NHITS = [
+        "temperature",
+        "humidity",
+        "global_solar_rad",
+        "direct_solar_rad",
+        "diffuse_solar_rad",
+        "wind_speed",
+        "dewpoint_temp_daily",
+        "rainfall_daily",
+        "is_public_holiday", # Adding holiday/cyclone as potential exogenous features
+        "is_cyclone",
+    ]
+
     OTHER_COLUMN_MAPPING = {
         "unique_id": "building_id",
         "timestamp": "ds",
