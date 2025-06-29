@@ -7,4 +7,4 @@ torch.set_float32_matmul_precision("high")
 
 if __name__ == "__main__":
     train_model()
-    evaluate_model_on_kaggle()
+    # evaluate_model_on_kaggle()

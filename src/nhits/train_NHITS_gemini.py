@@ -223,7 +223,7 @@ def train_nhits_model(
     static_df_filtered_for_train = static_df[static_df.index.isin(train_ids)]
 
     nf.fit(
-        df=train_df, static_df=static_df_filtered_for_train, val_size=val_size_for_fit
+        df=train_df, static_df=static_df_filtered_for_train, val_size=val_size_for_fit, verbose=True
     )
     logger.info("Model training complete.")
     return nf
@@ -247,7 +247,7 @@ def main():
 
     splits_save_path = Config.PROJECT_ROOT / "data" / "data_splits.pkl"
 
-    if True or not splits_save_path.exists():
+    if Config.FORCE_OVERRIDE or not splits_save_path.exists():
         # 2. Prepare data splits and static features
         data_splits = prepare_data_splits(
             raw_data_df,

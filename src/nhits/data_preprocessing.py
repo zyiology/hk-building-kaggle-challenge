@@ -236,13 +236,10 @@ def handle_weather_missing_timestamps(weather_df: pd.DataFrame) -> pd.DataFrame:
     return result_df
 
 
-FORCE_OVERRIDE = False
-
-
 def main():
     long_df_file = "data/bdg2/chilledwater_long_cleaned.csv"
 
-    if FORCE_OVERRIDE or not os.path.exists(long_df_file):
+    if Config.FORCE_OVERRIDE or not os.path.exists(long_df_file):
         # Load chilled water data
         chilled_water_path = "data/bdg2/chilledwater_cleaned.csv"
         chilled_water_df = pd.read_csv(chilled_water_path, parse_dates=["timestamp"])
