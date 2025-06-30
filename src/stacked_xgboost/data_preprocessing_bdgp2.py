@@ -39,7 +39,7 @@ def filter_series_by_data_quality(
 
     for unique_id, group in df.groupby("unique_id"):
         # Find indices of non-zero values (use a small epsilon for float comparison)
-        non_zero_indices = group.index[group["total_cooling_load"] > 1e-6]
+        non_zero_indices = group.index[group[Config.TARGET_COL] > 1e-6]
 
         if non_zero_indices.empty:
             logger.debug(f"Discarding {unique_id}: series contains only zeros.")
@@ -51,10 +51,10 @@ def filter_series_by_data_quality(
         trimmed_group = group.loc[first_valid_index:last_valid_index].copy()
 
         # 2. Check for long internal zero stretches
-        is_zero = trimmed_group["total_cooling_load"] < 1e-6
+        is_zero = trimmed_group[Config.TARGET_COL] < 1e-6
         zero_change_blocks = (is_zero != is_zero.shift()).cumsum()
         block_sizes = trimmed_group.groupby(zero_change_blocks)[
-            "total_cooling_load"
+            Config.TARGET_COL
         ].transform("size")
 
         max_consecutive_zeros = 0
@@ -103,7 +103,7 @@ def split_series_at_gaps(
     for meter_id in df["unique_id"].unique():
         meter_df = df[df["unique_id"] == meter_id].copy().sort_values("ds")
 
-        meter_df["is_na"] = meter_df["total_cooling_load"].isna()
+        meter_df["is_na"] = meter_df[Config.TARGET_COL].isna()
         meter_df["na_block"] = (meter_df["is_na"] != meter_df["is_na"].shift()).cumsum()
         meter_df["na_block_size"] = meter_df.groupby("na_block")["is_na"].transform(
             "size"
@@ -122,10 +122,10 @@ def split_series_at_gaps(
             meter_df["unique_id"] + "_seg" + meter_df["segment"].astype(str)
         )
 
-        meter_df["total_cooling_load"] = meter_df.groupby("unique_id")[
-            "total_cooling_load"
+        meter_df[Config.TARGET_COL] = meter_df.groupby("unique_id")[
+            Config.TARGET_COL
         ].transform(lambda x: x.ffill())
-        meter_df.dropna(subset=["total_cooling_load"], inplace=True)
+        meter_df.dropna(subset=[Config.TARGET_COL], inplace=True)
 
         processed_dfs.append(
             meter_df.drop(columns=["is_na", "na_block", "na_block_size", "segment"])
@@ -239,7 +239,7 @@ def preprocess_bdgp2_data():
     - Loads chilled water data, performs cleaning and quality filtering.
     - Loads weather data, focusing only on columns specified in Config.WEATHER_COLUMNS_TO_USE.
     - Merges chilled water and weather data.
-    - Returns a DataFrame with 'building_id', 'record_timestamp' (DatetimeIndex), 'total_cooling_load',
+    - Returns a DataFrame with 'building_id', 'record_timestamp' (DatetimeIndex), Config.TARGET_COL,
       and selected weather features.
     """
     if FORCE_OVERRIDE_PREPROCESSING or not os.path.exists(
@@ -422,7 +422,7 @@ if __name__ == "__main__":
 
         # Check for NaNs in critical columns
         logger.info(
-            f"NaNs in total_cooling_load: {final_bdgp2_df['total_cooling_load'].isna().sum()}"
+            f"NaNs in {Config.TARGET_COL}: {final_bdgp2_df[Config.TARGET_COL].isna().sum()}"
         )
         for col in Config.EXO_WEATHER_COLUMNS:
             if col in final_bdgp2_df.columns:

@@ -18,7 +18,7 @@ class Config:
 
     # Model Hyperparameters
     NHITS_MODEL_CONFIG = {
-        "mlp_units": [[512, 512], [512, 512], [512, 512]],
+        "mlp_units": [[256, 256], [256, 256], [256, 256]],
         "n_pool_kernel_size": [2, 2, 1],
         "n_freq_downsample": [4, 2, 1],
         "learning_rate": 5e-4,
@@ -31,7 +31,7 @@ class Config:
         "early_stop_patience_steps": 10,  # Increased from 3
         "loss": MAE(),
         "valid_loss": MAE(),
-        "scaler_type": "robust",
+        "scaler_type": "standard",
         "random_seed": 42,
         "accelerator": "gpu",
         "devices": 1,  # Specify the number of GPUs to use

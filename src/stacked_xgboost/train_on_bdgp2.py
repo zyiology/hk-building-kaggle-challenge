@@ -118,20 +118,20 @@ def main(run_hyperparameter_tuning=True, training_mode="finetune"):
         "seed": 42,
         "tree_method": "hist",  # Use hist for faster training with large datasets
     }
-    # param_grid = {
-    #     "max_depth": [5, 6, 7, 8],
-    #     "eta": [0.03, 0.05, 0.1],
-    #     "subsample": [0.7, 0.8, 0.9],
-    #     "colsample_bytree": [0.7, 0.8, 0.9],
-    #     # Add other parameters like 'lambda', 'alpha' if desired
-    # }
     param_grid = {
-        "max_depth": [5],
-        "eta": [0.1],
-        "subsample": [0.7],
-        "colsample_bytree": [0.7, 0.8],
+        "max_depth": [6, 7, 8],
+        "eta": [0.03, 0.05, 0.1],
+        "subsample": [0.7, 0.8, 0.9],
+        "colsample_bytree": [0.7, 0.8, 0.9],
         # Add other parameters like 'lambda', 'alpha' if desired
     }
+    # param_grid = {
+    #     "max_depth": [5],
+    #     "eta": [0.1],
+    #     "subsample": [0.7],
+    #     "colsample_bytree": [0.7, 0.8],
+    #     # Add other parameters like 'lambda', 'alpha' if desired
+    # }
 
     final_model = None
     X_cols = []  # Define X_cols in the outer scope
