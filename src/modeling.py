@@ -46,6 +46,45 @@ def nrmse(y_true, y_pred, handle_zero_range="skip"):
     rmse = np.sqrt(mean_squared_error(y_true, y_pred))
     return rmse / (y_true_max - y_true_min)
 
+def create_grouped_temporal_splits(
+    X: pd.DataFrame, y: pd.Series, group_col: str, n_splits: int = 5
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """
+    Creates time-series cross-validation splits for grouped data.
+    Ensures that each fold's validation set contains data from the same time period across all groups.
+    """
+    groups = X[group_col].unique()
+    group_splits = {}
+    for group in groups:
+        group_mask = X[group_col] == group
+        X_group = X[group_mask]
+        tscv = TimeSeriesSplit(n_splits=n_splits)
+        group_splits[group] = [
+            (X_group.index[train_idx], X_group.index[valid_idx])
+            for train_idx, valid_idx in tscv.split(X_group)
+        ]
+
+    combined_splits = []
+    for i in range(n_splits):
+        train_indices = []
+        valid_indices = []
+        for group in groups:
+            train_idx, valid_idx = group_splits[group][i]
+            train_indices.append(train_idx)
+            valid_indices.append(valid_idx)
+
+        # Combine all group‐level train/valid indices, dedupe & sort via NumPy
+        train_idx_combined = np.unique(np.concatenate(train_indices))
+        valid_idx_combined = np.unique(np.concatenate(valid_indices))
+
+        # Get integer positions for slicing
+        train_pos = X.index.get_indexer_for(train_idx_combined)
+        valid_pos = X.index.get_indexer_for(valid_idx_combined)
+        combined_splits.append((train_pos, valid_pos))
+
+    return combined_splits
+
+
 
 def create_adaptive_cv_splits(
     X_train_full,
