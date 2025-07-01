@@ -7,6 +7,9 @@ from src.config import Config
 import pandas as pd
 import logging
 import joblib
+import xgboost as xgb
+import lightgbm as lgb
+from catboost import CatBoostRegressor
 
 logger = logging.getLogger(__name__)
 
@@ -14,7 +17,7 @@ logger = logging.getLogger(__name__)
 def train_ensemble():
     building_dfs = load_all_building_dfs()
 
-    building_df_eng = {}
+    building_df_eng: dict[str, pd.DataFrame] = {}
 
     # do feature engineering for each building
     for building_id, df in building_dfs.items():
@@ -31,6 +34,9 @@ def train_ensemble():
 
     ab_pooled_df = pd.concat(
         [building_df_eng["A"], building_df_eng["B"]], ignore_index=False
+    )
+    ab_pooled_df[Config.BUILDING_ID_COL] = ab_pooled_df[Config.BUILDING_ID_COL].astype(
+        "category"
     )
 
     # rows before filtering
@@ -75,6 +81,7 @@ def train_ensemble():
         default_params=xgboost_default_params,
         run_hyperparameter_tuning=True,
         n_splits=5,
+        num_boost_round_default=1000,
     )
     logger.info("XGBoost model trained successfully.")
 
@@ -103,6 +110,7 @@ def train_ensemble():
         default_params=lightgbm_default_params,
         run_hyperparameter_tuning=True,
         n_splits=5,
+        num_boost_round_default=2000,
     )
     logger.info("LightGBM model trained successfully.")
 
@@ -130,6 +138,7 @@ def train_ensemble():
         default_params=catboost_default_params,
         run_hyperparameter_tuning=True,
         n_splits=5,
+        num_boost_round_default=2000,
     )
     logger.info("CatBoost model trained successfully.")
 
@@ -143,7 +152,7 @@ def train_ensemble():
         params=xgboost_final_params,
         num_boost_round=1000,
         early_stopping_rounds=50,
-        cv_strategy="adaptive",
+        cv_strategy="grouped",
         n_splits=5,
     )
 
@@ -154,7 +163,7 @@ def train_ensemble():
         params=lightgbm_final_params,
         num_boost_round=1000,
         early_stopping_rounds=50,
-        cv_strategy="adaptive",
+        cv_strategy="grouped",
         n_splits=5,
     )
 
@@ -165,7 +174,7 @@ def train_ensemble():
         params=catboost_final_params,
         num_boost_round=1000,
         early_stopping_rounds=50,
-        cv_strategy="adaptive",
+        cv_strategy="grouped",
         n_splits=5,
     )
 
@@ -176,23 +185,30 @@ def train_ensemble():
     }
     ridge_default_params = {
         "fit_intercept": True,
-        "normalize": False,
-        "random_state": Config.RANDOM_SEED,
     }
 
-    X_meta_train = pd.DataFrame(
-        {
-            "xgboost": xgboost_preds,
-            "lightgbm": lightgbm_preds,
-            "catboost": catboost_preds,
-        }
-    )
+    # Xy_meta_train = pd.DataFrame(
+    #     {
+    #         "xgboost": xgboost_preds,
+    #         "lightgbm": lightgbm_preds,
+    #         "catboost": catboost_preds,
+    #         "y": y_ab,
+    #     },
+    # )
+    Xy_meta_train = pd.DataFrame({
+        "xgboost":  xgboost_preds.to_numpy(),
+        "lightgbm": lightgbm_preds.to_numpy(),
+        "catboost": catboost_preds.to_numpy(),
+        "y":        y_ab.to_numpy(),
+    })
 
     # drop rows with NaN values in the meta-features
-    X_meta_train = X_meta_train.dropna()
+    Xy_meta_train = Xy_meta_train.dropna()
+
+    X_meta_train = Xy_meta_train.drop(columns=["y"])
 
     # get corresponding target values for the meta-features
-    y_meta_train = y_ab.loc[X_meta_train.index]
+    y_meta_train = Xy_meta_train["y"]
 
     # train the ridge regression model
     ridge_model = train_ridge(
@@ -215,19 +231,37 @@ def train_ensemble():
     # forecast the test set using the trained models
     logger.info("Forecasting the test set using the trained models...")
 
+    # forecast on A
+    X_a = building_df_eng["A"].drop(columns=["y"])
+
+    y_a = building_df_eng["A"]["y"]
+
     xgboost_preds = []
     for model in xgboost_model_list:
-        xgboost_preds.append(model.predict(X_ab))
+        if not isinstance(model, xgb.Booster):
+            raise TypeError(
+                f"Expected model to be of type xgb.Booster, got {type(model)}"
+            )
+        dtrain = xgb.DMatrix(X_a, enable_categorical=True)
+        xgboost_preds.append(model.predict(dtrain))
     xgboost_preds = pd.DataFrame(xgboost_preds).mean(axis=0)
 
     lightgbm_preds = []
     for model in lightgbm_model_list:
-        lightgbm_preds.append(model.predict(X_ab))
+        if not isinstance(model, lgb.Booster):
+            raise TypeError(
+                f"Expected model to be of type lgb.Booster, got {type(model)}"
+            )
+        lightgbm_preds.append(model.predict(X_a))
     lightgbm_preds = pd.DataFrame(lightgbm_preds).mean(axis=0)
 
     catboost_preds = []
     for model in catboost_model_list:
-        catboost_preds.append(model.predict(X_ab))
+        if not isinstance(model, CatBoostRegressor):
+            raise TypeError(
+                f"Expected model to be of type CatBoostRegressor, got {type(model)}"
+            )
+        catboost_preds.append(model.predict(X_a))
     catboost_preds = pd.DataFrame(catboost_preds).mean(axis=0)
 
     # Prepare the meta-features for the test set

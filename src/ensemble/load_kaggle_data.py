@@ -76,17 +76,17 @@ def load_building_df(filepath: Path, building_id: str) -> pd.DataFrame:
         cooling_load_cols = [col for col in df.columns if "cooling_load" in col]
         df[Config.TARGET_COL] = df[cooling_load_cols].sum(axis=1)
 
+        # resample to hourly frequency, dropping NaN values
+        df = df.resample("h").agg({Config.TARGET_COL: "mean"})
+
         df[Config.BUILDING_ID_COL] = building_id
+        df[Config.BUILDING_ID_COL] = df[Config.BUILDING_ID_COL].astype("category")
 
         # final dataframe with required columns
         df = df[[Config.BUILDING_ID_COL, Config.TARGET_COL]].copy()
 
-        # Resample to hourly, taking the mean
-        # df_hourly = df.resample("H").mean()
-        df_hourly = df.resample("h").agg({Config.TARGET_COL: "mean"}).dropna()
-
         logger.info(f"Loaded data from {filepath}")
-        return df_hourly
+        return df
     except FileNotFoundError:
         logger.error(f"File not found: {filepath}")
         return pd.DataFrame()  # Return an empty DataFrame if file not found
