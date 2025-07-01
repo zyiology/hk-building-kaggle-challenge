@@ -66,14 +66,14 @@ def evaluate_model_on_set(
     eval_df = pd.merge(
         ground_truth_df,
         predictions_df[
-            ["unique_id", "ds", "NHITS"]
+            ["unique_id", "ds", "TCN"]
         ],  # Select only needed cols from prediction
         on=["unique_id", "ds"],
     )
 
-    if "y" not in eval_df.columns or "NHITS" not in eval_df.columns:
+    if "y" not in eval_df.columns or "TCN" not in eval_df.columns:
         logger.error(
-            f"Merge for {set_name} failed or resulted in missing 'y' or 'NHITS' columns. Eval_df columns: {eval_df.columns}"
+            f"Merge for {set_name} failed or resulted in missing 'y' or 'TCN' columns. Eval_df columns: {eval_df.columns}"
         )
         if (
             "y_x" in eval_df.columns and "y_y" in eval_df.columns
@@ -85,7 +85,7 @@ def evaluate_model_on_set(
             return pd.DataFrame(), float("nan")
 
     try:
-        mae = mean_absolute_error(eval_df["y"], eval_df["NHITS"])
+        mae = mean_absolute_error(eval_df["y"], eval_df["TCN"])
     except Exception as e:
         logger.error(f"MAE calculation failed for {set_name}. {e}")
         mae = float("nan")
@@ -118,8 +118,8 @@ def plot_forecasts_for_meter(
     # Plot predictions
     plt.plot(
         eval_data["ds"],
-        eval_data["NHITS"],
-        label="Prediction (NHITS)",
+        eval_data["TCN"],
+        label="Prediction (TCN)",
         color="red",
         linestyle="--",
     )
@@ -192,7 +192,9 @@ def evaluate_model_on_kaggle():
     df_a_past["y"] = df_a_past["y"].ffill()
 
     # load csv pandas
-    static_df_ref = pd.read_csv(Config.static_df_csv_path, nrows=0, index_col=0)
+    static_df_ref = pd.read_csv(
+        Config.NHITS_BDGP2_STATIC_DF_CSV_PATH, nrows=0, index_col=0
+    )
 
     # TODO fix this column not saving
     static_df_ref["unique_id"] = 0
@@ -228,7 +230,7 @@ def evaluate_model_on_kaggle():
     print(f"static_df:\n{static_df.head()}")
 
     # load model from file
-    nf_model = NeuralForecast.load(Config.MODEL_SAVE_PATH.__str__())
+    nf_model = NeuralForecast.load(Config.LSTM_BDGP2_MODEL_SAVE_PATH.__str__())
 
     eval_df_A, mae_A = evaluate_model_on_set(
         nf_model=nf_model,
@@ -243,7 +245,7 @@ def evaluate_model_on_kaggle():
             history_data=df_a_past,
             eval_data=eval_df_A,
             meter_id="building_a",
-            output_dir=Config.RESULTS_DIR / "building_a",
+            output_dir=Config.LSTM_BDGP2_RESULTS_DIR / "building_a",
             plot_title_prefix="Building A Forecast",
         )
 

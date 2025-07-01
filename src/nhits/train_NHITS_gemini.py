@@ -2,7 +2,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 from neuralforecast import NeuralForecast
-from neuralforecast.models import NHITS
+from neuralforecast.models import NHITS, TCN
 from sklearn.metrics import mean_absolute_error
 from src.nhits.data_preprocessing import main as preprocess_data
 import logging
@@ -207,12 +207,20 @@ def train_nhits_model(
     """Initializes, trains, and returns the NHITS model."""
     logger.info("Initializing and training NHITS model...")
 
-    model = NHITS(
+    # model = NHITS(
+    #     h=horizon,
+    #     input_size=input_size,
+    #     futr_exog_list=weather_cols,
+    #     stat_exog_list=site_type_list,
+    #     **model_config,  # Spread the rest of the config
+    # )
+
+    model = TCN(
         h=horizon,
         input_size=input_size,
         futr_exog_list=weather_cols,
         stat_exog_list=site_type_list,
-        **model_config,  # Spread the rest of the config
+        **Config.TCN_MODEL_CONFIG,  # Spread the rest of the config
     )
 
     nf = NeuralForecast(models=[model], freq="h")  # Assuming hourly frequency
@@ -223,7 +231,10 @@ def train_nhits_model(
     static_df_filtered_for_train = static_df[static_df.index.isin(train_ids)]
 
     nf.fit(
-        df=train_df, static_df=static_df_filtered_for_train, val_size=val_size_for_fit, verbose=True
+        df=train_df,
+        static_df=static_df_filtered_for_train,
+        val_size=val_size_for_fit,
+        verbose=True,
     )
     logger.info("Model training complete.")
     return nf
@@ -315,13 +326,13 @@ def main():
     )
 
     # 5. Save the trained model
-    logger.info(f"Saving model to {Config.MODEL_SAVE_PATH}...")
+    logger.info(f"Saving model to {Config.LSTM_BDGP2_MODEL_SAVE_PATH}...")
     nf_model.save(
-        str(Config.MODEL_SAVE_PATH), overwrite=True
+        str(Config.LSTM_BDGP2_MODEL_SAVE_PATH), overwrite=True
     )  # Ensure path is string for older versions
 
     # save columns of static_df_all for future reference
-    static_df_all.to_csv(Config.static_df_csv_path)
+    static_df_all.to_csv(Config.NHITS_BDGP2_STATIC_DF_CSV_PATH)
 
     # 6. Plot results for the main test set
     if not eval_df_test.empty:
@@ -334,7 +345,7 @@ def main():
                     history_meter_data,
                     eval_meter_data,
                     meter_id,
-                    Config.RESULTS_DIR,
+                    Config.LSTM_BDGP2_RESULTS_DIR,
                     "Forecast",
                 )
             else:
@@ -379,7 +390,7 @@ def main():
                         history_meter_data,
                         eval_meter_data,
                         meter_id,
-                        Config.RESULTS_DIR,
+                        Config.LSTM_BDGP2_RESULTS_DIR,
                         "Generalization Forecast",
                     )
                 else:
