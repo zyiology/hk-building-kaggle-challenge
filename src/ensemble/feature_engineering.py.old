@@ -1,0 +1,265 @@
+"""
+Feature engineering for cooling load prediction.
+"""
+
+import pandas as pd
+import numpy as np
+from src.config import Config
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def engineer_features(
+    df: pd.DataFrame,
+    weather_col_config: dict,
+    only_engineer_last_row: bool = False,
+) -> pd.DataFrame:
+    """
+    Engineers features for the cooling load prediction model. If timegpt_df is modified, then will
+    return the new timegpt_df. If not, will return None.
+
+    Args:
+        df (pd.DataFrame): Input DataFrame, expected to be the output of
+                           data_preprocessing.py. It should have a DatetimeIndex,
+                           'total_cooling_load', 'is_public_holiday', and weather columns.
+        weather_col_config (dict, optional): A dictionary mapping generic weather
+                                             feature names (e.g., 'temperature',
+                                             'humidity', 'solar_radiation') to actual
+                                             column names in the input df.
+                                             If None, assumes standard names:
+                                             'temperature', 'humidity', 'solar_radiation'.
+
+    Returns:
+        pd.DataFrame: DataFrame with original columns plus engineered features.
+    """
+    df_eng = df.copy()
+
+    temp_col = "temperature"
+    humidity_col = "humidity"
+    global_solar_col = "global_solar_rad"
+    direct_solar_col = "direct_solar_rad"
+    diffuse_solar_col = "diffuse_solar_rad"
+    # wind_direction_col = weather_col_config.get("wind_direction")
+    wind_speed_col = "wind_speed"
+    rainfall_col = "rainfall_daily"
+    dewpoint_temp_col = "dewpoint_temp_daily"
+
+    if not isinstance(df_eng.index, pd.DatetimeIndex):
+        raise ValueError(
+            "Input DataFrame must have a DatetimeIndex. "
+            "Please ensure it is the output of data_preprocessing.py."
+        )
+
+    # Determine the target for feature engineering (either the whole df or the last row)
+    target_df = (
+        df_eng.iloc[-1:] if only_engineer_last_row and len(df_eng) > 1 else df_eng
+    )
+    target_indices = target_df.index
+
+    if not isinstance(target_df.index, pd.DatetimeIndex):
+        raise ValueError(
+            "Target DataFrame must have a DatetimeIndex. "
+            "Please ensure it is the output of data_preprocessing.py."
+        )
+
+    # 1. Time Features
+    df_eng.loc[target_indices, "hour_of_day"] = target_df.index.hour
+    df_eng.loc[target_indices, "day_of_week"] = target_df.index.dayofweek
+    df_eng.loc[target_indices, "month"] = target_df.index.month
+    df_eng.loc[target_indices, "is_weekend"] = target_df.index.dayofweek.isin([5, 6])
+
+    # Cyclical time features
+    df_eng.loc[target_indices, "hour_cos"] = np.cos(
+        2 * np.pi * target_df.index.hour / 24
+    )
+    df_eng.loc[target_indices, "hour_sin"] = np.sin(
+        2 * np.pi * target_df.index.hour / 24
+    )
+    df_eng.loc[target_indices, "month_sin"] = np.sin(
+        2 * np.pi * target_df.index.month / 12
+    )
+    df_eng.loc[target_indices, "day_sin"] = np.sin(
+        2 * np.pi * target_df.index.dayofyear / 365
+    )
+    df_eng.loc[target_indices, "day_of_week_sin"] = np.sin(
+        2 * np.pi * df_eng["day_of_week"].astype(int) / 7
+    )
+    df_eng.loc[target_indices, "day_of_week_cos"] = np.cos(
+        2 * np.pi * df_eng["day_of_week"].astype(int) / 7
+    )
+
+    # 1a. Occupancy-based features
+    is_weekday = ~target_df.index.dayofweek.isin([5, 6])
+    is_workhour = (target_df.index.hour >= 8) & (target_df.index.hour <= 17)
+    if "is_public_holiday" in df_eng.columns:
+        is_not_holiday = target_df["is_public_holiday"] == 0
+        df_eng.loc[target_indices, "is_working_hour"] = (
+            is_weekday & is_workhour & is_not_holiday
+        )
+    else:
+        df_eng.loc[target_indices, "is_working_hour"] = is_weekday & is_workhour
+
+    # 2. Lag Features (total_cooling_load)
+    target_col = Config.TARGET_COL
+    if target_col in df_eng.columns:
+        lags = [
+            1,
+            2,
+            3,
+            24,
+            48,
+            72,
+            168,
+            41,
+            42,
+            57,
+            58,
+            97,
+        ]
+        for lag in lags:
+            if len(df_eng) > lag:
+                df_eng.loc[target_indices, f"{target_col}_lag_{lag}h"] = df_eng[
+                    target_col
+                ].shift(lag)
+
+    # 3. Rolling Statistics (total_cooling_load)
+    if target_col in df_eng.columns:
+        rolling_windows = [3, 24, 48, 168]
+        for window in rolling_windows:
+            if len(df_eng) > window:
+                shifted_series = df_eng[target_col].shift(1)
+                df_eng.loc[target_indices, f"{target_col}_roll_mean_{window}h"] = (
+                    shifted_series.rolling(window=window, min_periods=1).mean()
+                )
+                df_eng.loc[target_indices, f"{target_col}_roll_max_{window}h"] = (
+                    shifted_series.rolling(window=window, min_periods=1).max()
+                )
+
+    # 4. Weather Features & Interactions
+    weather_features_to_lag = []
+    if temp_col and temp_col in df_eng.columns:
+        weather_features_to_lag.append(temp_col)
+        if humidity_col and humidity_col in df_eng.columns:
+            df_eng.loc[target_indices, f"{temp_col}_x_{humidity_col}"] = (
+                target_df[temp_col] * target_df[humidity_col]
+            )
+        df_eng.loc[target_indices, f"{temp_col}_x_month_sin"] = (
+            target_df[temp_col] * target_df["month_sin"]
+        )
+        if "is_working_hour" in df_eng.columns:
+            df_eng.loc[target_indices, f"{temp_col}_x_is_working_hour"] = target_df[
+                temp_col
+            ].astype(float) * target_df["is_working_hour"].astype(float)
+        if not only_engineer_last_row:
+            df_eng[f"{temp_col}_sq"] = df_eng[temp_col] ** 2
+
+    if (
+        humidity_col
+        and humidity_col in df_eng.columns
+        and humidity_col not in weather_features_to_lag
+    ):
+        weather_features_to_lag.append(humidity_col)
+
+    if diffuse_solar_col and diffuse_solar_col in df_eng.columns:
+        if diffuse_solar_col not in weather_features_to_lag:
+            weather_features_to_lag.append(diffuse_solar_col)
+        if "is_working_hour" in df_eng.columns:
+            df_eng.loc[target_indices, f"{diffuse_solar_col}_x_is_working_hour"] = (
+                target_df[diffuse_solar_col].astype(float)
+                * target_df["is_working_hour"].astype(float)
+            )
+
+    if (
+        global_solar_col
+        and global_solar_col in df_eng.columns
+        and global_solar_col not in weather_features_to_lag
+    ):
+        weather_features_to_lag.append(global_solar_col)
+        if not only_engineer_last_row:
+            df_eng[f"{global_solar_col}_x_hour_sin"] = (
+                df_eng[global_solar_col] * df_eng["hour_sin"]
+            )
+
+    if (
+        direct_solar_col
+        and direct_solar_col in df_eng.columns
+        and direct_solar_col not in weather_features_to_lag
+    ):
+        weather_features_to_lag.append(direct_solar_col)
+        if not only_engineer_last_row:
+            df_eng[f"{direct_solar_col}_x_hour_sin"] = (
+                df_eng[direct_solar_col] * df_eng["hour_sin"]
+            )
+
+    if (
+        wind_speed_col
+        and wind_speed_col in df_eng.columns
+        and "is_working_hour" in df_eng.columns
+    ):
+        df_eng.loc[target_indices, f"{wind_speed_col}_x_is_working_hour"] = target_df[
+            wind_speed_col
+        ].astype(float) * target_df["is_working_hour"].astype(float)
+
+    if (
+        dewpoint_temp_col
+        and dewpoint_temp_col in df_eng.columns
+        and "is_working_hour" in df_eng.columns
+    ):
+        df_eng.loc[target_indices, f"{dewpoint_temp_col}_x_is_working_hour"] = (
+            target_df[dewpoint_temp_col].astype(float)
+            * target_df["is_working_hour"].astype(float)
+        )
+
+    if (
+        rainfall_col
+        and rainfall_col in df_eng.columns
+        and "is_working_hour" in df_eng.columns
+    ):
+        df_eng.loc[target_indices, f"{rainfall_col}_x_is_working_hour"] = target_df[
+            rainfall_col
+        ].astype(float) * target_df["is_working_hour"].astype(float)
+
+    # Lagged weather features
+    for weather_feature_name in weather_features_to_lag:
+        for lag in [2, 3, 12]:
+            if len(df_eng) > lag:
+                df_eng.loc[target_indices, f"{weather_feature_name}_lag_{lag}h"] = (
+                    df_eng[weather_feature_name].shift(lag)
+                )
+
+    # 5. Holiday Encoding
+    if "is_public_holiday" in df_eng.columns:
+        near_holiday_sum = (
+            df_eng["is_public_holiday"]
+            .rolling(window=3, center=True, min_periods=1)
+            .sum()
+        )
+        df_eng.loc[target_indices, "is_near_holiday"] = near_holiday_sum > 0
+        df_eng.loc[target_indices, "day_before_holiday"] = (
+            df_eng["is_public_holiday"].shift(-1).fillna(0)
+        )
+
+    # 6. Final Type Conversions
+    categorical_cols = [
+        "hour_of_day",
+        "day_of_week",
+        "month",
+        "week_of_year",
+        "is_weekend",
+        "is_working_hour",
+        "is_near_holiday",
+        "day_before_holiday",
+    ]
+    if "is_public_holiday" in df_eng.columns:
+        categorical_cols.append("is_public_holiday")
+
+    for col in categorical_cols:
+        if col in df_eng.columns:
+            df_eng[col] = df_eng[col].astype("category")
+
+    # if building_id is a column, convert it to categorical
+    if "building_id" in df_eng.columns:
+        df_eng["building_id"] = df_eng["building_id"].astype("category")
+
+    return df_eng

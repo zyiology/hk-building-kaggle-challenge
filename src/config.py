@@ -1,10 +1,49 @@
 from pathlib import Path
 from neuralforecast.losses.pytorch import MAE
+import pandas as pd
 
 
 class Config:
     PROJECT_ROOT = Path(__file__).resolve().parent.parent
     print(f"Project root directory: {PROJECT_ROOT}")
+
+    RANDOM_SEED = 42
+
+    BUILDING_IDS = ["A", "B", "C", "D"]  # List of building IDs for the Kaggle dataset
+    AB_FILTER = [
+        pd.Timestamp("2024-01-01 00:00:00"),
+        pd.Timestamp("2025-01-30 23:00:00"),
+    ]
+    CD_FILTER = [
+        pd.Timestamp("2024-05-01 00:00:00"),
+        pd.Timestamp("2024-06-30 23:00:00"),
+    ]
+
+    BUILDING_DATA_DIR = PROJECT_ROOT / "data" / "cooling_load_calculated"
+
+    HOLIDAY_DATA_PATH = PROJECT_ROOT / "data" / "public_holidays_calendar.csv"
+
+    CYCLONE_DATA_PATH = PROJECT_ROOT / "data" / "cyclone_data.csv"
+
+    WEATHER_FOLDER = PROJECT_ROOT / "data" / "hk_weather"
+    AIR_TEMPERATURE_DATA_PATH = WEATHER_FOLDER / "air_temp_consolidated.csv"
+    HUMIDITY_DATA_PATH = WEATHER_FOLDER / "humidity_consolidated.csv"
+    INSOLATION_DATA_PATH = WEATHER_FOLDER / "insolation_consolidated.csv"
+    WIND_DATA_PATH = WEATHER_FOLDER / "wind_consolidated.csv"
+    RAINFALL_DATA_PATH = WEATHER_FOLDER / "daily_SHA_RF_ALL.csv"
+    DEWPOINT_DATA_PATH = WEATHER_FOLDER / "20250217-1027-daily_SHA_DEW_ALL.csv"
+
+    EXO_WEATHER_COLUMNS_ENSEMBLE = [
+        "temperature",
+        "humidity",
+        "global_solar_rad",
+        "direct_solar_rad",
+        "diffuse_solar_rad",
+        "wind_speed",
+        "rainfall_daily",
+        "dewpoint_temp_daily",
+        "is_cyclone",
+    ]
 
     # Original NHiTS paths (BDGP2)
     NHITS_BDGP2_MODEL_SAVE_PATH = PROJECT_ROOT / "models" / "nhits_bdgp2_model"
@@ -138,8 +177,9 @@ class Config:
     )
 
     REQUIRED_COLUMNS = ["building_id", "y"]
-    INDEX_NAME = "ds"
+    TIMESTAMP_COL = "ds"
     TARGET_COL = "y"  # The target column for training and evaluation
+    BUILDING_ID_COL = "building_id"  # Column for building identifiers
 
     # Define file paths (assuming the script is run from the project root or paths are adjusted accordingly)
     KAGGLE_BUILDING_COOLING_LOAD_PATH = {
