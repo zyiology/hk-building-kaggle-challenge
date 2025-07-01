@@ -10,21 +10,34 @@ class Config:
     NHITS_BDGP2_MODEL_SAVE_PATH = PROJECT_ROOT / "models" / "nhits_bdgp2_model"
     NHITS_BDGP2_RESULTS_DIR = PROJECT_ROOT / "results" / "nhits_bdgp2" / "figures"
     NHITS_BDGP2_STATIC_DF_CSV_PATH = PROJECT_ROOT / "data" / "nhits_bdgp2_static_df.csv"
-    NHITS_BDGP2_DATA_SPLITS_PKL_PATH = PROJECT_ROOT / "data" / "nhits_bdgp2_data_splits.pkl"
-    IDS_TO_SKIP_PATH = PROJECT_ROOT / "src" / "nhits" / "ids_to_skip.csv" # May not be used for Kaggle
+    NHITS_BDGP2_DATA_SPLITS_PKL_PATH = (
+        PROJECT_ROOT / "data" / "nhits_bdgp2_data_splits.pkl"
+    )
+    IDS_TO_SKIP_PATH = (
+        PROJECT_ROOT / "src" / "nhits" / "ids_to_skip.csv"
+    )  # May not be used for Kaggle
 
     # New NHiTS paths (Kaggle)
     NHITS_KAGGLE_MODEL_SAVE_PATH = PROJECT_ROOT / "models" / "nhits_kaggle_model"
     NHITS_KAGGLE_RESULTS_DIR = PROJECT_ROOT / "results" / "nhits_kaggle" / "figures"
-    NHITS_KAGGLE_STATIC_DF_CSV_PATH = PROJECT_ROOT / "data" / "nhits_kaggle_static_df.csv"
-    NHITS_KAGGLE_DATA_SPLITS_PKL_PATH = PROJECT_ROOT / "data" / "nhits_kaggle_data_splits.pkl"
+    NHITS_KAGGLE_STATIC_DF_CSV_PATH = (
+        PROJECT_ROOT / "data" / "nhits_kaggle_static_df.csv"
+    )
+    NHITS_KAGGLE_DATA_SPLITS_PKL_PATH = (
+        PROJECT_ROOT / "data" / "nhits_kaggle_data_splits.pkl"
+    )
 
+    # LSTM_PATH
+    LSTM_BDGP2_MODEL_SAVE_PATH = PROJECT_ROOT / "models" / "lstm_bdgp2_model"
+    LSTM_BDGP2_RESULTS_DIR = PROJECT_ROOT / "results" / "lstm_bdgp2" / "figures"
 
     # Forecasting Parameters
-    HORIZON = 24 * 30  # Forecasting horizon (e.g., 30 days of hourly data). This matches Kaggle's longest prediction. Can be tuned.
-    INPUT_SIZE_MULTIPLIER = 12  # Multiplier for horizon to get input_size
+    HORIZON = (
+        24 * 30
+    )  # Forecasting horizon (e.g., 30 days of hourly data). This matches Kaggle's longest prediction. Can be tuned.
+    INPUT_SIZE_MULTIPLIER = 6  # Multiplier for horizon to get input_size
     INPUT_SIZE = INPUT_SIZE_MULTIPLIER * HORIZON
-    GENERALIZATION_SET_RATIO = 0.05  # 5% of time series for generalization
+    GENERALIZATION_SET_RATIO = 0.00  # 5% of time series for generalization
 
     # Model Hyperparameters
     NHITS_MODEL_CONFIG = {
@@ -37,16 +50,35 @@ class Config:
         # If you want to validate at the end of each epoch, you should calculate the number of
         # steps per epoch (total_samples / batch_size) and set it here.
         # A fixed value might not correspond to a full epoch if data changes.
-        "val_check_steps": 231,
-        "early_stop_patience_steps": 10,  # Increased from 3
+        "val_check_steps": 2,
+        "early_stop_patience_steps": 4,  # Increased from 3
         "loss": MAE(),
         "valid_loss": MAE(),
         "scaler_type": "standard",
         "random_seed": 42,
         "accelerator": "gpu",
         "devices": 1,  # Specify the number of GPUs to use
-        "batch_size": 1,  # This will be per-GPU, for an effective batch size of 32
-        "accumulated_grad_batches": 16,  # To achieve an effective batch size of 32
+        "batch_size": 2,  # This will be per-GPU, for an effective batch size of 32
+        # "accumulate_grad_batches": 16,  # To achieve an effective batch size of 32
+    }
+
+    TCN_MODEL_CONFIG = {
+        "kernel_size": 2,
+        "val_check_steps": 231,
+        "batch_size": 1,
+        "early_stop_patience_steps": 4,
+        "accelerator": "gpu",
+        "random_seed": 42,
+        "accumulate_grad_batches": 16,
+    }
+
+    LSTM_MODEL_CONFIG = {
+        "val_check_steps": 231,
+        "batch_size": 1,
+        "early_stop_patience_steps": 4,
+        "accelerator": "gpu",
+        "random_seed": 42,
+        "accumulate_grad_batches": 16,
     }
 
     FORCE_OVERRIDE = False
@@ -81,7 +113,7 @@ class Config:
         "wind_speed",
         "dewpoint_temp_daily",
         "rainfall_daily",
-        "is_public_holiday", # Adding holiday/cyclone as potential exogenous features
+        "is_public_holiday",  # Adding holiday/cyclone as potential exogenous features
         "is_cyclone",
     ]
 
