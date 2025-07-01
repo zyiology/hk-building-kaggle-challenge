@@ -1,7 +1,9 @@
 import argparse
 import logging
 import os
+
 from src.xgboost.train_pooled import main as main_xgboost
+from src.xgboost.train_pooled_residuals import main as main_xgboost_residuals
 from src.lightgbm.train_pooled import main as main_lightgbm
 from datetime import datetime
 
@@ -14,9 +16,9 @@ if __name__ == "__main__":
     parser.add_argument(
         "--model_type",
         type=str,
-        default="xgboost",
-        choices=["xgboost", "lightgbm"],
-        help="Type of model to train (xgboost or lightgbm).",
+        default="xgboost_residuals",
+        choices=["xgboost", "lightgbm", "xgboost_residuals"],
+        help="Type of model to train (xgboost or lightgbm or xgboost_residuals).",
     )
     parser.add_argument(
         "--random_seed", type=int, default=42, help="Random seed for reproducibility."
@@ -161,6 +163,9 @@ if __name__ == "__main__":
     elif args.model_type == "lightgbm":
         MODEL_DIR = "results/lightgbm_pooled/"
         log_file_name = "lightgbm_training_pooled.log"
+    elif args.model_type == "xgboost_residuals":
+        MODEL_DIR = "results/xgboost_pooled_residuals/"
+        log_file_name = f"xgboost_training_pooled_residuals_{datetime.now().strftime('%Y%m%d-%H%M%S')}.log"
     else:
         # This case should be prevented by argparse choices, but as a safeguard:
         raise ValueError(f"Unsupported model_type: {args.model_type}")
@@ -185,5 +190,7 @@ if __name__ == "__main__":
         main_xgboost(args)
     elif args.model_type == "lightgbm":
         main_lightgbm(args)
+    elif args.model_type == "xgboost_residuals":
+        main_xgboost_residuals(args)
     else:
         raise ValueError(f"Unsupported model_type: {args.model_type}")

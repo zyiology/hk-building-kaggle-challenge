@@ -40,14 +40,14 @@ def load_building_data(file_path: str) -> pd.DataFrame:
     df = pd.read_csv(file_path)
     df["ds"] = pd.to_datetime(
         df["record_timestamp"], format="%d/%m/%Y %H:%M"
-    ) # Renamed to ds
+    )  # Renamed to ds
 
     # Select cooling load columns and sum them
     cooling_load_cols = [col for col in df.columns if "cooling_load" in col]
-    df["y"] = df[cooling_load_cols].sum(axis=1) # Renamed to y
+    df["y"] = df[cooling_load_cols].sum(axis=1)  # Renamed to y
 
-    df = df[["ds", "y"]] # Use new names
-    df = df.set_index("ds") # Set ds as index for resampling
+    df = df[["ds", "y"]]  # Use new names
+    df = df.set_index("ds")  # Set ds as index for resampling
 
     # Resample to hourly, taking the mean
     df_hourly = df.resample("h").agg({"y": "mean"}).dropna()
@@ -64,7 +64,7 @@ def load_building_data(file_path: str) -> pd.DataFrame:
         # Reindex to fill missing timestamps with NaN
         df_hourly = df_hourly.reindex(full_range)
 
-    return df_hourly # ds is still index here
+    return df_hourly  # ds is still index here
 
 
 def load_weather_data(
@@ -404,7 +404,12 @@ def load_cyclone_data(file_path: str) -> pd.DataFrame:
     return df_hourly[["is_cyclone"]]
 
 
-def merge_data(cooling_df: pd.DataFrame, weather_df: pd.DataFrame, holiday_df: pd.DataFrame, cyclone_df: pd.DataFrame) -> pd.DataFrame:
+def merge_data(
+    cooling_df: pd.DataFrame,
+    weather_df: pd.DataFrame,
+    holiday_df: pd.DataFrame,
+    cyclone_df: pd.DataFrame,
+) -> pd.DataFrame:
     """
     Merges cooling load, weather, holiday, and cyclone data.
     - Weather data is used as the base for the join (left join for others).
@@ -426,25 +431,38 @@ def merge_data(cooling_df: pd.DataFrame, weather_df: pd.DataFrame, holiday_df: p
     merged_df = merged_df.join(cyclone_df, how="left")
 
     # Fill NA for holiday and cyclone flags
-    merged_df["is_public_holiday"] = merged_df["is_public_holiday"].fillna(0).astype(int)
+    merged_df["is_public_holiday"] = (
+        merged_df["is_public_holiday"].fillna(0).astype(int)
+    )
     merged_df["is_cyclone"] = merged_df["is_cyclone"].fillna(0).astype(int)
-
 
     # Handle other potential NAs, e.g., from weather data
     # Simple forward fill then backward fill for weather features
     # These column names are the ones *before* mapping to Config.EXO_WEATHER_COLUMNS_KAGGLE_NHITS
     weather_cols_to_fill = [
-        "temperature", "humidity", "global_solar_rad", "direct_solar_rad",
-        "diffuse_solar_rad", "wind_speed", "dewpoint_temp_daily", "rainfall_daily"
+        "temperature",
+        "humidity",
+        "global_solar_rad",
+        "direct_solar_rad",
+        "diffuse_solar_rad",
+        "wind_speed",
+        "dewpoint_temp_daily",
+        "rainfall_daily",
     ]
     # Ensure only existing columns are selected for ffill/bfill
-    existing_weather_cols_to_fill = [col for col in weather_cols_to_fill if col in merged_df.columns]
-    merged_df[existing_weather_cols_to_fill] = merged_df[existing_weather_cols_to_fill].ffill().bfill()
+    existing_weather_cols_to_fill = [
+        col for col in weather_cols_to_fill if col in merged_df.columns
+    ]
+    merged_df[existing_weather_cols_to_fill] = (
+        merged_df[existing_weather_cols_to_fill].ffill().bfill()
+    )
 
-    return merged_df # ds is still index here
+    return merged_df  # ds is still index here
 
 
-def preprocess_data_building(building_id_key: str, building_cooling_load_path: str) -> pd.DataFrame:
+def preprocess_data_building(
+    building_id_key: str, building_cooling_load_path: str
+) -> pd.DataFrame:
     """
     Main processing pipeline for a single building's data for NHiTS.
     - Loads cooling, weather, holiday, and cyclone data.
@@ -477,22 +495,30 @@ def preprocess_data_building(building_id_key: str, building_cooling_load_path: s
     )
 
     logger.info("Loading holiday data...")
-    holiday_data_df = load_holiday_data(HOLIDAYS_PATH) # 'ds' (date) as index
+    holiday_data_df = load_holiday_data(HOLIDAYS_PATH)  # 'ds' (date) as index
 
     logger.info("Loading cyclone data...")
-    cyclone_data_df = load_cyclone_data(CYCLONE_PATH) # 'ds' (date) as index
+    cyclone_data_df = load_cyclone_data(CYCLONE_PATH)  # 'ds' (date) as index
 
     logger.info(f"Merging data for Building {building_id_key}...")
     # final_df will have 'ds' as index
-    final_df = merge_data(cooling_load_df, weather_data_df, holiday_data_df, cyclone_data_df)
+    final_df = merge_data(
+        cooling_load_df, weather_data_df, holiday_data_df, cyclone_data_df
+    )
+
+    if not isinstance(final_df.index, pd.DatetimeIndex):
+        raise ValueError(
+            f"Final DataFrame for Building {building_id_key} does not have a DatetimeIndex."
+        )
+
+    if final_df.index.name == "timestamp":
+        # If the index is named 'timestamp', rename it to 'ds' for consistency
+        final_df.index.name = "ds"
 
     # Filter data for relevant period (e.g., 2024 and Jan 2025 for prediction)
     # This might need adjustment based on actual data availability and training needs
     # For now, let's keep all data from 2024 onwards
     final_df = final_df[final_df.index.year >= 2024]
-
-    # Ensure 'ds' is a column, not an index, for NeuralForecast
-    final_df = final_df.reset_index() # 'ds' becomes a column
 
     # Add unique_id column
     final_df["unique_id"] = building_id_key
@@ -500,20 +526,18 @@ def preprocess_data_building(building_id_key: str, building_cooling_load_path: s
     # Ensure all required weather columns by NHiTS are present, fill with 0 if not (e.g. if a weather file was missing)
     for col in Config.EXO_WEATHER_COLUMNS_KAGGLE_NHITS:
         if col not in final_df.columns:
-            logger.warning(f"Weather column {col} not found after merge for building {building_id_key}. Filling with 0.")
+            logger.warning(
+                f"Weather column {col} not found after merge for building {building_id_key}. Filling with 0."
+            )
             final_df[col] = 0
 
     # Select and reorder columns for NHiTS: unique_id, ds, y, and then weather columns
-    ordered_columns = (
-        ["unique_id", "ds", "y"] + Config.EXO_WEATHER_COLUMNS_KAGGLE_NHITS
-    )
+    ordered_columns = ["unique_id", "y"] + Config.EXO_WEATHER_COLUMNS_KAGGLE_NHITS
     # Filter out any columns that might not exist if data loading failed for some parts (though handled by filling with 0 above)
     final_df = final_df[[col for col in ordered_columns if col in final_df.columns]]
 
-
     # Drop rows where 'y' is NaN, as these cannot be used for training/evaluation
-    final_df.dropna(subset=['y'], inplace=True)
-
+    # final_df.dropna(subset=["y"], inplace=True)
 
     return final_df
 
@@ -542,7 +566,9 @@ def load_all_buildings_for_nhits() -> pd.DataFrame | None:
             if not building_df.empty:
                 all_building_dfs.append(building_df)
             else:
-                logger.warning(f"No data returned for Building {building_key} after preprocessing.")
+                logger.warning(
+                    f"No data returned for Building {building_key} after preprocessing."
+                )
         except FileNotFoundError as e:
             logger.error(
                 f"Cooling load data file for Building {building_key} not found at {path}: {e}"
@@ -559,8 +585,10 @@ def load_all_buildings_for_nhits() -> pd.DataFrame | None:
         logger.warning("No building data available after processing all buildings.")
         return None
 
-    combined_df = pd.concat(all_building_dfs, ignore_index=True)
-    logger.info(f"Combined data for NHiTS. Shape: {combined_df.shape}, Columns: {combined_df.columns.tolist()}")
+    combined_df = pd.concat(all_building_dfs)
+    logger.info(
+        f"Combined data for NHiTS. Shape: {combined_df.shape}, Columns: {combined_df.columns.tolist()}"
+    )
     return combined_df
 
 
