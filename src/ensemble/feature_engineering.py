@@ -214,6 +214,7 @@ def engineer_features(
         df_eng["is_working_hour"] = df_eng["is_working_hour"].astype("category")
         df_eng["is_weekend"] = df_eng["is_weekend"].astype("category")
         df_eng["is_near_holiday"] = df_eng["is_near_holiday"].astype("category")
+        df_eng["day_before_holiday"] = df_eng["day_before_holiday"].astype("category")
 
     else:
         # Original logic for engineering features on the entire DataFrame
@@ -413,7 +414,7 @@ def engineer_features(
                 > 0
             ).astype("category")
             df_eng["day_before_holiday"] = (
-                df_eng["is_public_holiday"].shift(-1).fillna(0).astype("category")
+                df_eng["is_public_holiday"].shift(-1).fillna(0).astype(int).astype("category")
             )
             df_eng["is_public_holiday"] = df_eng["is_public_holiday"].astype("category")
             # df_eng["day_after_holiday"] = (
