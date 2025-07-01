@@ -8,10 +8,12 @@ import xgboost as xgb
 import xgboost.callback
 from catboost import CatBoostRegressor, Pool
 from sklearn.model_selection import ParameterGrid, TimeSeriesSplit
+from src.config import Config
 
 from src.modeling import (
     create_adaptive_cv_splits,
     create_stratified_temporal_splits,
+    create_grouped_temporal_splits,
     nrmse,
     validate_fold_quality,
 )
@@ -26,7 +28,7 @@ def train_model_cv(
     params: Dict[str, Any],
     num_boost_round: int = 1000,
     early_stopping_rounds: int = 50,
-    cv_strategy: str = "adaptive",
+    cv_strategy: str = "grouped",
     n_splits: int = 5,
     test_size: Optional[int] = None,
 ) -> Tuple[pd.Series, List[xgb.Booster] | List[lgb.Booster] | List[CatBoostRegressor]]:
@@ -68,6 +70,10 @@ def train_model_cv(
         cv_splits = create_stratified_temporal_splits(
             X_train_full, y_train_full, n_splits, test_size
         )
+    elif cv_strategy == "grouped":
+        cv_splits = create_grouped_temporal_splits(
+            X_train_full, y_train_full, group_col=Config.BUILDING_ID_COL, n_splits=n_splits,
+        )
     elif cv_strategy == "standard":
         if test_size is None:
             tscv = TimeSeriesSplit(n_splits=n_splits)
@@ -83,6 +89,8 @@ def train_model_cv(
         np.nan, index=X_train_full.index, dtype=float, name="oof_preds"
     )
     models = []
+    y_true_collected = []
+    y_pred_collected = []
 
     for fold, (train_idx, valid_idx) in enumerate(cv_splits):
         X_train, X_valid = X_train_full.iloc[train_idx], X_train_full.iloc[valid_idx]
@@ -127,13 +135,17 @@ def train_model_cv(
         oof_preds.iloc[valid_idx] = fold_preds  # type: ignore
         models.append(fold_model)
 
+        # Collect true values and predictions for final score calculation
+        y_true_collected.append(y_valid)
+        y_pred_collected.append(pd.Series(fold_preds, index=y_valid.index))
+
         score = nrmse(y_valid, fold_preds)
         logger.info(f"Fold {fold + 1} NRMSE: {score:.4f}")
 
     # Final score
-    overall_nrmse = nrmse(
-        y_train_full.loc[oof_preds.dropna().index], oof_preds.dropna()
-    )
+    y_true_final = pd.concat(y_true_collected)
+    y_pred_final = pd.concat(y_pred_collected)
+    overall_nrmse = nrmse(y_true_final, y_pred_final)
     logger.info(f"Overall OOF NRMSE: {overall_nrmse:.4f}")
 
     return oof_preds, models
@@ -247,7 +259,6 @@ def train_model_fold(
             iterations=num_boost_round,
             early_stopping_rounds=early_stopping_rounds,
             **params,
-            random_seed=params.get("random_state", 42),
         )
 
         model.fit(
@@ -268,7 +279,7 @@ def tune_hyperparameters(
     model_type,
     param_grid,
     default_params=None,
-    num_boost_round=1000,
+    num_boost_round=2000,
     early_stopping_rounds=50,
     min_valid_folds=2,
     handle_zero_range="skip",
@@ -491,6 +502,7 @@ def tune_and_train(
             n_splits=n_splits,
             test_size=test_size,
             pretrained_model=pretrained_model,
+            num_boost_round=num_boost_round_default,
         )
         if tuned_params:
             final_params.update(tuned_params)
