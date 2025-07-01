@@ -43,10 +43,18 @@ TIMEGPT_D_DATA = "data/timegpt_cached/timegpt_features_building_D.csv"
 # --- Paths for Residuals Model ---
 MODEL_DIR_RESIDUALS = "results/xgboost_pooled_residuals/"
 BASE_MODEL_PATH = os.path.join(MODEL_DIR_RESIDUALS, "base_model_residuals.json")
-MODEL_C_FINETUNED_PATH = os.path.join(MODEL_DIR_RESIDUALS, "model_c_finetuned_residuals.json")
-MODEL_D_FINETUNED_PATH = os.path.join(MODEL_DIR_RESIDUALS, "model_d_finetuned_residuals.json")
-SUBMISSION_FILE_PATH = os.path.join(MODEL_DIR_RESIDUALS, "test_residuals.csv")  # Deliverable
-ALL_PREDICTIONS_PATH = os.path.join(MODEL_DIR_RESIDUALS, "all_buildings_predictions_residuals.csv")
+MODEL_C_FINETUNED_PATH = os.path.join(
+    MODEL_DIR_RESIDUALS, "model_c_finetuned_residuals.json"
+)
+MODEL_D_FINETUNED_PATH = os.path.join(
+    MODEL_DIR_RESIDUALS, "model_d_finetuned_residuals.json"
+)
+SUBMISSION_FILE_PATH = os.path.join(
+    MODEL_DIR_RESIDUALS, "test_residuals.csv"
+)  # Deliverable
+ALL_PREDICTIONS_PATH = os.path.join(
+    MODEL_DIR_RESIDUALS, "all_buildings_predictions_residuals.csv"
+)
 TUNING_RESULTS_PATH = os.path.join(MODEL_DIR_RESIDUALS, "tuning_results_residuals.csv")
 
 
@@ -98,9 +106,6 @@ def predict_walk_forward(
         f"Last valid timestamp with non-NaN {Config.TARGET_COL} for building {building_id} is {last_timestamp}."
     )
 
-    # get the timestamp 200 hours before the last timestamp, to get the range to save history_df
-    # history_start_timestamp = last_timestamp - pd.Timedelta(hours=200)
-
     # history_df is the DataFrame we will use to generate features
     # should contain all rows up to the last timestamp
     history_df = initial_df_raw.loc[first_timestamp:last_timestamp].copy()
@@ -116,11 +121,6 @@ def predict_walk_forward(
 
     predictions_list = []
 
-    # Pre-extract exogenous features for the prediction period
-    future_exog = initial_df_raw.loc[
-        last_timestamp + pd.Timedelta(hours=1) :, weather_cols + [holiday_col]
-    ]
-
     for i in range(n_periods):
         if n_periods > 10 and i % (n_periods // 10) == 0:
             logger.info(
@@ -134,36 +134,17 @@ def predict_walk_forward(
             index=[current_prediction_timestamp], columns=history_df.columns
         )
         new_row[Config.TARGET_COL] = np.nan
-        # Fill exogenous features from initial_df_raw if available, else from future_exog
-        for col in weather_cols:
-            if (
-                col in initial_df_raw.columns
-                and current_prediction_timestamp in initial_df_raw.index
-            ):
-                new_row.loc[current_prediction_timestamp, col] = initial_df_raw.loc[
-                    current_prediction_timestamp, col
-                ]
-            elif (
-                col in future_exog.columns
-                and current_prediction_timestamp in future_exog.index
-            ):
-                new_row.loc[current_prediction_timestamp, col] = future_exog.loc[
-                    current_prediction_timestamp, col
-                ]
-        if (
-            holiday_col in initial_df_raw.columns
-            and current_prediction_timestamp in initial_df_raw.index
-        ):
-            new_row.loc[current_prediction_timestamp, holiday_col] = initial_df_raw.loc[
-                current_prediction_timestamp, holiday_col
-            ]
-        elif (
-            holiday_col in future_exog.columns
-            and current_prediction_timestamp in future_exog.index
-        ):
-            new_row.loc[current_prediction_timestamp, holiday_col] = future_exog.loc[
-                current_prediction_timestamp, holiday_col
-            ]
+        # Fill exogenous features from initial_df_raw if available
+        if current_prediction_timestamp in initial_df_raw.index:
+            for col in weather_cols:
+                if col in initial_df_raw.columns:
+                    new_row.loc[current_prediction_timestamp, col] = initial_df_raw.loc[
+                        current_prediction_timestamp, col
+                    ]
+            if holiday_col in initial_df_raw.columns:
+                new_row.loc[current_prediction_timestamp, holiday_col] = (
+                    initial_df_raw.loc[current_prediction_timestamp, holiday_col]
+                )
 
         # Ensure new_row dtypes match history_df dtypes
         for col in new_row.columns:
@@ -207,6 +188,7 @@ def predict_walk_forward(
 
         # Extract the last row (the one to predict)
         X_pred = features_all.iloc[[-1]].drop(Config.TARGET_COL, errors="ignore")
+        X_pred = X_pred.drop("timegpt_prediction", errors="ignore")
         X_pred["building_id"] = building_id
         X_pred["building_id"] = X_pred["building_id"].astype("category")
 
@@ -224,14 +206,26 @@ def predict_walk_forward(
 
         # Reconstruct the final load prediction
         # timegpt_prediction_for_current_step should be in X_pred as it's a feature
-        if "timegpt_prediction" not in X_pred.columns:
-            # This should ideally not happen if feature engineering is correct
-            logger.error("'timegpt_prediction' column missing from X_pred during walk-forward. Cannot reconstruct final prediction.")
-            # Fallback or raise error, here we'll use 0 for timegpt part if missing, though this is problematic
-            timegpt_prediction_for_current_step = 0.0
-        else:
-            # Ensure we take a scalar if X_pred["timegpt_prediction"] is a Series/array
-            timegpt_prediction_for_current_step = X_pred["timegpt_prediction"].iloc[0]
+        # if "timegpt_prediction" not in X_pred.columns:
+        #     # This should ideally not happen if feature engineering is correct
+        #     logger.error(
+        #         "'timegpt_prediction' column missing from X_pred during walk-forward. Cannot reconstruct final prediction."
+        #     )
+        #     # Fallback or raise error, here we'll use 0 for timegpt part if missing, though this is problematic
+        #     timegpt_prediction_for_current_step = 0.0
+        # else:
+        #     # Ensure we take a scalar if X_pred["timegpt_prediction"] is a Series/array
+        #     timegpt_prediction_for_current_step = X_pred["timegpt_prediction"].iloc[0]
+
+        if not isinstance(timegpt_df, pd.DataFrame):
+            logger.error(
+                "timegpt_df is not a DataFrame. Cannot retrieve TimeGPT prediction."
+            )
+            raise ValueError("Invalid timegpt_df provided for reconstruction.")
+
+        timegpt_prediction_for_current_step = timegpt_df.loc[
+            X_pred.index[0], "timegpt_prediction"
+        ]
 
         final_load_prediction = predicted_residual + timegpt_prediction_for_current_step
 
@@ -242,7 +236,9 @@ def predict_walk_forward(
             {
                 "building_id": building_id,
                 "prediction_time": current_prediction_timestamp,
-                "predicted_load": float(final_load_prediction), # Store the reconstructed load
+                "predicted_load": float(
+                    final_load_prediction
+                ),  # Store the reconstructed load
             }
         )
 
@@ -262,7 +258,7 @@ def predict_walk_forward(
             ]
 
     logger.info(f"Finished walk-forward prediction for building {building_id}.")
-    return predictions_list
+    return predictions_list, timegpt_df
 
 
 def construct_submission_df_from_csv(predictions_csv_path):
@@ -398,15 +394,25 @@ def main(args):
     # Modify target to be the residual: actual_load - timegpt_prediction
     # Ensure 'timegpt_prediction' column exists and is aligned with TARGET_COL
     if "timegpt_prediction" not in df_ab_eng.columns:
-        raise ValueError("'timegpt_prediction' column not found in df_ab_eng. Cannot calculate residuals.")
+        raise ValueError(
+            "'timegpt_prediction' column not found in df_ab_eng. Cannot calculate residuals."
+        )
     if "timegpt_prediction" not in df_c_eng.columns:
-        raise ValueError("'timegpt_prediction' column not found in df_c_eng. Cannot calculate residuals.")
+        raise ValueError(
+            "'timegpt_prediction' column not found in df_c_eng. Cannot calculate residuals."
+        )
     if "timegpt_prediction" not in df_d_eng.columns:
-        raise ValueError("'timegpt_prediction' column not found in df_d_eng. Cannot calculate residuals.")
+        raise ValueError(
+            "'timegpt_prediction' column not found in df_d_eng. Cannot calculate residuals."
+        )
 
-    logger.info("Calculating residuals for target variable (actual_load - timegpt_prediction)...")
+    logger.info(
+        "Calculating residuals for target variable (actual_load - timegpt_prediction)..."
+    )
     y_ab = df_ab_eng[Config.TARGET_COL] - df_ab_eng["timegpt_prediction"]
-    X_ab = df_ab_eng.drop(columns=[Config.TARGET_COL]) # TARGET_COL is original load, not residual
+    X_ab = df_ab_eng.drop(
+        columns=[Config.TARGET_COL, "timegpt_prediction"]
+    )  # TARGET_COL is original load, not residual
 
     y_c = df_c_eng[Config.TARGET_COL] - df_c_eng["timegpt_prediction"]
     X_c = df_c_eng.drop(columns=[Config.TARGET_COL])
@@ -479,23 +485,23 @@ def main(args):
     #     "colsample_bytree": [0.7, 0.8, 0.9],
     # }
 
-    # param_grid = {
-    #     "max_depth": [4, 5, 6],
-    #     "eta": [0.01, 0.05],
-    #     "subsample": [0.8, 0.9],
-    #     "colsample_bytree": [0.7, 0.8],
-    #     "alpha": [0.0, 0.1, 0.2],  # L1 regularization term
-    # }
-
     param_grid = {
-        "max_depth": [6],
-        "eta": [0.05],
+        "max_depth": [4, 5, 6],
+        "eta": [0.01, 0.05, 0.1],
         "subsample": [0.7, 0.8, 0.9],
-        "colsample_bytree": [0.7],
-        "alpha": [
-            0.0,
-        ],  # L1 regularization term
+        "colsample_bytree": [0.7, 0.8, 0.9],
+        "alpha": [0.0, 0.1, 0.2],  # L1 regularization term
     }
+
+    # param_grid = {
+    #     "max_depth": [6],
+    #     "eta": [0.05],
+    #     "subsample": [0.7, 0.8, 0.9],
+    #     "colsample_bytree": [0.7],
+    #     "alpha": [
+    #         0.0,
+    #     ],  # L1 regularization term
+    # }
 
     best_params, results_df, num_boost_round = modeling.tune_hyperparameters_xgboost(
         X_train_ab,
@@ -516,7 +522,7 @@ def main(args):
         logger.warning("No best parameters found during tuning.")
     # exit()
 
-    results_df.to_csv(TUNING_RESULTS_PATH, index=False) # Use new path
+    results_df.to_csv(TUNING_RESULTS_PATH, index=False)  # Use new path
     if args.tune and best_params is not None:
         base_params = best_params
     else:
@@ -647,18 +653,27 @@ def main(args):
     final_model_d.load_model(MODEL_D_FINETUNED_PATH)
 
     logger.info("Generating predictions for Building A...")
-    # preds_a = predict_walk_forward(
-    #     final_base_model,
-    #     df_a_raw.copy(),
-    #     30 * 24,
-    #     "A",
-    #     common_model_features,
-    #     weather_cols_for_ffill,
-    #     holiday_col_for_ffill,
-    #     building_id_dtype_for_pred,
-    #     timegpt_df=df_timegpt_a,
-    # )
-    # all_building_predictions.extend(preds_a)
+    preds_a, timegpt_df_a = predict_walk_forward(
+        final_base_model,
+        df_a_raw.copy(),
+        30 * 24,
+        "A",
+        common_model_features,
+        weather_cols_for_ffill,
+        holiday_col_for_ffill,
+        building_id_dtype_for_pred,
+        timegpt_df=df_timegpt_a,
+    )
+    all_building_predictions.extend(preds_a)
+    if timegpt_df_a is not None:
+        timegpt_df_a.to_csv(  # Save TimeGPT features for Building A
+            os.path.join(MODEL_DIR_RESIDUALS, "timegpt_features_a.csv"),
+            index=False,
+        )
+    else:
+        logger.warning(
+            "No TimeGPT features DataFrame generated for Building A. Not saving csv."
+        )
 
     # logger.info("Generating predictions for Building B...")
     # # building b's data ends on 2024-12-21, so we need to predict 10 extra days
@@ -677,33 +692,33 @@ def main(args):
     # )
     # all_building_predictions.extend(preds_b)
 
-    logger.info("Generating predictions for Building C...")
-    preds_c = predict_walk_forward(
-        final_model_c,
-        df_c_raw.copy(),
-        30 * 24,
-        "C",
-        common_model_features,
-        weather_cols_for_ffill,
-        holiday_col_for_ffill,
-        building_id_dtype_for_pred,
-        timegpt_df=df_timegpt_c,
-    )
-    all_building_predictions.extend(preds_c)
+    # logger.info("Generating predictions for Building C...")
+    # preds_c = predict_walk_forward(
+    #     final_model_c,
+    #     df_c_raw.copy(),
+    #     30 * 24,
+    #     "C",
+    #     common_model_features,
+    #     weather_cols_for_ffill,
+    #     holiday_col_for_ffill,
+    #     building_id_dtype_for_pred,
+    #     timegpt_df=df_timegpt_c,
+    # )
+    # all_building_predictions.extend(preds_c)
 
-    logger.info("Generating predictions for Building D...")
-    preds_d = predict_walk_forward(
-        final_model_d,
-        df_d_raw.copy(),
-        30 * 24,
-        "D",
-        common_model_features,
-        weather_cols_for_ffill,
-        holiday_col_for_ffill,
-        building_id_dtype_for_pred,
-        timegpt_df=df_timegpt_d,
-    )
-    all_building_predictions.extend(preds_d)
+    # logger.info("Generating predictions for Building D...")
+    # preds_d = predict_walk_forward(
+    #     final_model_d,
+    #     df_d_raw.copy(),
+    #     30 * 24,
+    #     "D",
+    #     common_model_features,
+    #     weather_cols_for_ffill,
+    #     holiday_col_for_ffill,
+    #     building_id_dtype_for_pred,
+    #     timegpt_df=df_timegpt_d,
+    # )
+    # all_building_predictions.extend(preds_d)
 
     predictions_df = pd.DataFrame(all_building_predictions)
     if not predictions_df.empty:
