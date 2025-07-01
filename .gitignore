@@ -10,3 +10,4 @@ results/nbeatsx_pooled/
 lightning_logs/
 __pycache__/
 ckpts/
+models/
