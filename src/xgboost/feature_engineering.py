@@ -21,6 +21,7 @@ DEFAULT_WEATHER_COL_CONFIG = {
     "wind_speed": "wind_speed",
     "rainfall_daily": "rainfall_daily",
     "dewpoint_temp_daily": "dewpoint_temp_daily",
+    "is_cyclone": "is_cyclone",
 }
 
 
@@ -232,12 +233,12 @@ def engineer_features(
         df_eng["is_weekend"] = df_eng["day_of_week"].isin([5, 6]).astype("category")
 
         # Cyclical time features
-        # df_eng["hour_sin"] = np.sin(2 * np.pi * df_eng["hour_of_day"] / 24)
+        df_eng["hour_sin"] = np.sin(2 * np.pi * df_eng["hour_of_day"] / 24)
         df_eng["hour_cos"] = np.cos(2 * np.pi * df_eng.index.hour / 24)
         df_eng["month_sin"] = np.sin(2 * np.pi * df_eng["month"] / 12)
-        # df_eng["month_cos"] = np.cos(2 * np.pi * df_eng["month"] / 12)
-        # df_eng["day_of_week_sin"] = np.sin(2 * np.pi * df_eng["day_of_week"] / 7)
-        # df_eng["day_of_week_cos"] = np.cos(2 * np.pi * df_eng["day_of_week"] / 7)
+        df_eng["month_cos"] = np.cos(2 * np.pi * df_eng["month"] / 12)
+        df_eng["day_of_week_sin"] = np.sin(2 * np.pi * df_eng["day_of_week"] / 7)
+        df_eng["day_of_week_cos"] = np.cos(2 * np.pi * df_eng["day_of_week"] / 7)
         df_eng["day_sin"] = np.sin(2 * np.pi * df_eng["day_of_year"] / 365)
 
         # 1a. Occupancy-based features
@@ -270,14 +271,14 @@ def engineer_features(
                 2,
                 3,  # core short-term
                 24,
-                # 48,
-                # 72,
+                48,
+                72,
                 168,  # daily/weekly seasonality
-                41,
-                42,
-                57,
-                58,  # recurring multi-day
-                97,
+                # 41,
+                # 42,
+                # 57,
+                # 58,  # recurring multi-day
+                # 97,
                 # 98,
             ]  # recurring ~4-day
             for lag in lags:
@@ -319,7 +320,7 @@ def engineer_features(
         weather_features_to_lag = []
         if temp_col and temp_col in df_eng.columns:
             weather_features_to_lag.append(temp_col)
-            # df_eng[f"{temp_col}_sq"] = df_eng[temp_col] ** 2
+            df_eng[f"{temp_col}_sq"] = df_eng[temp_col] ** 2
             # df_eng[f"{temp_col}_x_is_weekend"] = df_eng[temp_col] * df_eng["is_weekend"]
             if humidity_col and humidity_col in df_eng.columns:
                 df_eng[f"{temp_col}_x_{humidity_col}"] = (
@@ -340,10 +341,10 @@ def engineer_features(
             if humidity_col not in weather_features_to_lag:  # ensure not added twice
                 weather_features_to_lag.append(humidity_col)
 
-            # if "is_working_hour" in df_eng.columns:
-            #     df_eng[f"{humidity_col}_x_is_working_hour"] = (
-            #         df_eng[humidity_col] * df_eng["is_working_hour"]
-            #     )
+            if "is_working_hour" in df_eng.columns:
+                df_eng[f"{humidity_col}_x_is_working_hour"] = (
+                    df_eng[humidity_col] * df_eng["is_working_hour"]
+                )
 
         if diffuse_solar_col and diffuse_solar_col in df_eng.columns:
             if diffuse_solar_col not in weather_features_to_lag:
@@ -365,9 +366,9 @@ def engineer_features(
             # df_eng[f"{global_solar_col}_sq"] = df_eng[global_solar_col] ** 2
 
             # Interaction with hour of day
-            # df_eng[f"{global_solar_col}_x_hour_sin"] = (
-            #     df_eng[global_solar_col] * df_eng["hour_sin"]
-            # )
+            df_eng[f"{global_solar_col}_x_hour_sin"] = (
+                df_eng[global_solar_col] * df_eng["hour_sin"]
+            )
 
         if direct_solar_col and direct_solar_col in df_eng.columns:
             if direct_solar_col not in weather_features_to_lag:
@@ -375,9 +376,9 @@ def engineer_features(
             # df_eng[f"{direct_solar_col}_sq"] = df_eng[direct_solar_col] ** 2
 
             # Interaction with hour of day
-            # df_eng[f"{direct_solar_col}_x_hour_sin"] = (
-            #     df_eng[direct_solar_col] * df_eng["hour_sin"]
-            # )
+            df_eng[f"{direct_solar_col}_x_hour_sin"] = (
+                df_eng[direct_solar_col] * df_eng["hour_sin"]
+            )
 
         if wind_speed_col and wind_speed_col in df_eng.columns:
             # Interaction with is_working_hour
@@ -386,11 +387,11 @@ def engineer_features(
                     df_eng[wind_speed_col] * df_eng["is_working_hour"]
                 )
 
-        # if rainfall_col and rainfall_col in df_eng.columns:
-        #     if "is_working_hour" in df_eng.columns:
-        #         df_eng[f"{rainfall_col}_x_is_working_hour"] = (
-        #             df_eng[rainfall_col] * df_eng["is_working_hour"]
-        #         )
+        if rainfall_col and rainfall_col in df_eng.columns:
+            if "is_working_hour" in df_eng.columns:
+                df_eng[f"{rainfall_col}_x_is_working_hour"] = (
+                    df_eng[rainfall_col] * df_eng["is_working_hour"]
+                )
 
         if dewpoint_temp_col and dewpoint_temp_col in df_eng.columns:
             if "is_working_hour" in df_eng.columns:
