@@ -76,8 +76,13 @@ def load_building_df(filepath: Path, building_id: str) -> pd.DataFrame:
         cooling_load_cols = [col for col in df.columns if "cooling_load" in col]
         df[Config.TARGET_COL] = df[cooling_load_cols].sum(axis=1)
 
-        # resample to hourly frequency, dropping NaN values
+        # resample to hourly frequency
         df = df.resample("h").agg({Config.TARGET_COL: "mean"})
+
+        # interpolate missing values (limit of 3)
+        df[Config.TARGET_COL] = df[Config.TARGET_COL].interpolate(
+            method="linear", limit=3, limit_direction="both"
+        )
 
         df[Config.BUILDING_ID_COL] = building_id
         df[Config.BUILDING_ID_COL] = df[Config.BUILDING_ID_COL].astype("category")
@@ -309,4 +314,5 @@ def load_cyclone_data(file_path):
     df = df.set_index("date")
     # Resample to hourly to match other data, forward fill cyclone status
     df_hourly = df.resample("h").ffill()
+    df_hourly["is_cyclone"] = df_hourly["is_cyclone"].astype(bool).astype("category")
     return df_hourly[["is_cyclone"]]
