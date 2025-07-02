@@ -100,7 +100,7 @@ def engineer_features(
         # 2. Lag Features (total_cooling_load)
         target_col = Config.TARGET_COL
         if target_col in df_eng.columns:
-            lags = [1, 2, 3, 24, 168, 41, 42, 57, 58, 97]
+            lags = [1, 2, 3, 24, 48, 72, 168]  # 41, 42, 57, 58, 97]
             for lag in lags:
                 if len(df_eng) > lag:
                     df_eng.loc[last_idx, f"{target_col}_lag_{lag}h"] = df_eng[
@@ -214,7 +214,16 @@ def engineer_features(
         df_eng["is_working_hour"] = df_eng["is_working_hour"].astype("category")
         df_eng["is_weekend"] = df_eng["is_weekend"].astype("category")
         df_eng["is_near_holiday"] = df_eng["is_near_holiday"].astype("category")
-        df_eng["day_before_holiday"] = df_eng["day_before_holiday"].astype("category")
+        df_eng["day_before_holiday"] = (
+            df_eng["day_before_holiday"].astype(bool).astype("category")
+        )
+        df_eng["is_public_holiday"] = df_eng["is_public_holiday"].astype("category")
+        df_eng["hour_of_day"] = df_eng.index.hour.astype(int).astype("category")
+        df_eng["day_of_week"] = df_eng.index.dayofweek.astype(int).astype("category")
+        df_eng["month"] = df_eng.index.month.astype(int).astype("category")
+        df_eng["week_of_year"] = (
+            df_eng.index.isocalendar().week.astype(int).astype("category")
+        )
 
     else:
         # Original logic for engineering features on the entire DataFrame
@@ -223,7 +232,9 @@ def engineer_features(
         df_eng["day_of_week"] = df_eng.index.dayofweek
         df_eng["month"] = df_eng.index.month
         df_eng["day_of_year"] = df_eng.index.dayofyear
-        df_eng["week_of_year"] = df_eng.index.isocalendar().week.astype("category")
+        df_eng["week_of_year"] = (
+            df_eng.index.isocalendar().week.astype(int).astype("category")
+        )
         df_eng["is_weekend"] = df_eng["day_of_week"].isin([5, 6]).astype("category")
 
         # Cyclical time features
@@ -414,17 +425,42 @@ def engineer_features(
                 > 0
             ).astype("category")
             df_eng["day_before_holiday"] = (
-                df_eng["is_public_holiday"].shift(-1).fillna(0).astype(int).astype("category")
+                df_eng["is_public_holiday"]
+                .shift(-1)
+                .fillna(0)
+                .astype(bool)
+                .astype("category")
             )
-            df_eng["is_public_holiday"] = df_eng["is_public_holiday"].astype("category")
+            enforce_category_type(df_eng, "is_public_holiday")
             # df_eng["day_after_holiday"] = (
             #     df_eng["is_public_holiday"].shift(1).fillna(0).astype("category")
             # )
 
-        # df_eng["is_working_hour"] = df_eng["is_working_hour"].astype("category")
-
     # if building_id is a column, convert it to categorical
     if "building_id" in df_eng.columns:
-        df_eng["building_id"] = df_eng["building_id"].astype("category")
+        enforce_category_type(df_eng, "building_id")
+    enforce_category_type(df_eng, "is_working_hour")
 
     return df_eng
+
+
+def enforce_category_type(df: pd.DataFrame, column: str) -> pd.DataFrame:
+    """
+    Ensure a column is of type 'category'. If it doesn't exist, raise an error.
+    Args:
+        df (pd.DataFrame): The DataFrame to modify.
+        column (str): The column to ensure is of type 'category'.
+    Returns:
+        pd.DataFrame: The modified DataFrame with the specified column as 'category'.
+    """
+    if column not in df.columns:
+        raise ValueError(f"Column '{column}' not found in DataFrame.")
+
+    current_dtype = df[column].dtype.name
+    if current_dtype != "category":
+        df[column] = df[column].astype("category")
+        logger.info(
+            f"Column '{column}' converted from {current_dtype} to 'category' type."
+        )
+
+    return df
