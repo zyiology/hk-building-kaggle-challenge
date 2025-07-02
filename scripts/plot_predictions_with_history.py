@@ -304,9 +304,9 @@ def create_combined_plot(historical_data_dict, predictions_dict, save_path=None)
 
 
 def only_plot_predictions():
-    test_csv_path = "results/kaggle_nhits_submission.csv"
+    test_csv_path = "results/ensemble/20250702_165120_submission.csv"
     test_csv_path2 = "results/test_timegpt_edit.csv"
-    label1 = "nhits"
+    label1 = "ensemble"
     label2 = "timegptedit"
 
     if not Path(test_csv_path).exists():
@@ -392,7 +392,7 @@ def main():
 
     # Check if test.csv exists
     # test_csv_path = "test_xgboost7.csv"
-    test_csv_path = "results/combined_predictions_20250627_195405.csv"
+    test_csv_path = "results/ensemble/20250702_165120_submission.csv"
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")
         return
@@ -464,5 +464,5 @@ def main():
 
 
 if __name__ == "__main__":
-    # main()
-    only_plot_predictions()
+    main()
+    # only_plot_predictions()
