@@ -1,6 +1,7 @@
 import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+import matplotlib.pyplot as plt
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
@@ -31,6 +32,7 @@ def train_model_cv(
     cv_strategy: str = "grouped",
     n_splits: int = 5,
     test_size: Optional[int] = None,
+    plot_oof: bool = False,
 ) -> Tuple[pd.Series, List[xgb.Booster] | List[lgb.Booster] | List[CatBoostRegressor]]:
     """
     Trains a model using cross-validation to generate out-of-fold (OOF) predictions.
@@ -72,7 +74,10 @@ def train_model_cv(
         )
     elif cv_strategy == "grouped":
         cv_splits = create_grouped_temporal_splits(
-            X_train_full, y_train_full, group_col=Config.BUILDING_ID_COL, n_splits=n_splits,
+            X_train_full,
+            y_train_full,
+            group_col=Config.BUILDING_ID_COL,
+            n_splits=n_splits,
         )
     elif cv_strategy == "standard":
         if test_size is None:
@@ -137,7 +142,10 @@ def train_model_cv(
 
         # Collect true values and predictions for final score calculation
         y_true_collected.append(y_valid)
-        y_pred_collected.append(pd.Series(fold_preds, index=y_valid.index))
+        y_pred_collected.append(
+            # TODO see if can figure out why type checker complains about this
+            pd.Series(data=fold_preds, index=y_valid.index)  # type: ignore
+        )
 
         score = nrmse(y_valid, fold_preds)
         logger.info(f"Fold {fold + 1} NRMSE: {score:.4f}")
@@ -147,6 +155,40 @@ def train_model_cv(
     y_pred_final = pd.concat(y_pred_collected)
     overall_nrmse = nrmse(y_true_final, y_pred_final)
     logger.info(f"Overall OOF NRMSE: {overall_nrmse:.4f}")
+
+    if plot_oof:
+        logger.info("Plotting OOF predictions against actuals...")
+        results_df = pd.DataFrame({"y_true": y_train_full, "oof_preds": oof_preds})
+        results_df = pd.concat(
+            [results_df, X_train_full[[Config.BUILDING_ID_COL]]], axis=1
+        )
+
+        unique_buildings = results_df[Config.BUILDING_ID_COL].unique()
+
+        for building in unique_buildings:
+            building_df = results_df[results_df[Config.BUILDING_ID_COL] == building]
+
+            plt.figure(figsize=(18, 6))
+            plt.plot(
+                building_df.index,
+                building_df["y_true"],
+                label="Actual Values",
+                alpha=0.8,
+            )
+            plt.plot(
+                building_df.index,
+                building_df["oof_preds"],
+                label="OOF Predictions",
+                linestyle="--",
+                alpha=0.7,
+            )
+            plt.title(f"OOF Predictions vs. Actuals for Building: {building}")
+            plt.xlabel("Timestamp")
+            plt.ylabel("Cooling Load")
+            plt.legend()
+            plt.grid(True, which="both", linestyle="--", linewidth=0.5)
+            plt.tight_layout()
+            plt.show()
 
     return oof_preds, models
 
@@ -176,7 +218,7 @@ def train_model_fold(
     num_boost_round: int = 1000,
     early_stopping_rounds: Optional[int] = 50,
     verbose_eval: int = 100,
-    pretrained_model: Optional[Any] = None,
+    existing_model: Optional[Any] = None,
 ) -> Any:
     """
     Trains a model (XGBoost, LightGBM, or CatBoost) for a single fold.
@@ -201,7 +243,7 @@ def train_model_fold(
             evals=evals,
             callbacks=xgb_callbacks,
             verbose_eval=verbose_eval,
-            xgb_model=pretrained_model,
+            xgb_model=existing_model,
         )
         return model
 
@@ -243,7 +285,7 @@ def train_model_fold(
             valid_sets=evals,
             valid_names=["train", "valid"] if X_valid is not None else ["train"],
             callbacks=callbacks,
-            init_model=pretrained_model,
+            init_model=existing_model,
         )
         return model
 
@@ -265,7 +307,7 @@ def train_model_fold(
             train_pool,
             eval_set=eval_pool,
             verbose=verbose_eval,
-            init_model=pretrained_model,
+            init_model=existing_model,
         )
         return model
 
@@ -286,7 +328,7 @@ def tune_hyperparameters(
     cv_strategy="adaptive",
     n_splits=5,
     test_size=None,
-    pretrained_model=None,
+    existing_model=None,
 ):
     """
     Performs hyperparameter tuning for XGBoost, LightGBM, or CatBoost.
@@ -314,6 +356,13 @@ def tune_hyperparameters(
     elif cv_strategy == "stratified":
         cv_splits = create_stratified_temporal_splits(
             X_train_full, y_train_full, n_splits, test_size
+        )
+    elif cv_strategy == "grouped":
+        cv_splits = create_grouped_temporal_splits(
+            X_train_full,
+            y_train_full,
+            group_col=Config.BUILDING_ID_COL,
+            n_splits=n_splits,
         )
     elif cv_strategy == "standard":
         if test_size is None:
@@ -375,7 +424,7 @@ def tune_hyperparameters(
                     num_boost_round=num_boost_round,
                     early_stopping_rounds=early_stopping_rounds,
                     verbose_eval=False,
-                    pretrained_model=pretrained_model,
+                    existing_model=existing_model,
                 )
 
                 # Get best iteration and make predictions
@@ -477,7 +526,7 @@ def tune_and_train(
     default_params,
     run_hyperparameter_tuning,
     num_boost_round_default=1000,
-    pretrained_model=None,
+    existing_model=None,
     cv_strategy="adaptive",
     n_splits=5,
     test_size=None,
@@ -501,7 +550,7 @@ def tune_and_train(
             cv_strategy=cv_strategy,
             n_splits=n_splits,
             test_size=test_size,
-            pretrained_model=pretrained_model,
+            existing_model=existing_model,
             num_boost_round=num_boost_round_default,
         )
         if tuned_params:
@@ -523,6 +572,6 @@ def tune_and_train(
         num_boost_round=num_boost_round,
         early_stopping_rounds=None,  # No early stopping on final train
         verbose_eval=100,
-        pretrained_model=pretrained_model,
+        existing_model=existing_model,
     )
     return model, final_params, num_boost_round
