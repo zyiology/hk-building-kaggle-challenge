@@ -35,12 +35,16 @@ def load_all_building_dfs() -> dict[str, pd.DataFrame]:
             # filter out rows according to range
             if building_id in ["A", "B"]:
                 df = df.loc[Config.AB_FILTER[0] : Config.AB_FILTER[1]]
+                
             elif building_id in ["C", "D"]:
                 df = df.loc[Config.CD_FILTER[0] : Config.CD_FILTER[1]]
             else:
                 logger.warning(
                     f"Building ID {building_id} not recognized for filtering. No filter applied."
                 )
+
+            df[Config.BUILDING_ID_COL] = building_id
+            df[Config.BUILDING_ID_COL] = df[Config.BUILDING_ID_COL].astype("category")
 
             building_dfs[building_id] = df
             logger.info(f"Loaded data for building {building_id} from {file_path}")
@@ -84,11 +88,8 @@ def load_building_df(filepath: Path, building_id: str) -> pd.DataFrame:
             method="linear", limit=3, limit_direction="both"
         )
 
-        df[Config.BUILDING_ID_COL] = building_id
-        df[Config.BUILDING_ID_COL] = df[Config.BUILDING_ID_COL].astype("category")
-
         # final dataframe with required columns
-        df = df[[Config.BUILDING_ID_COL, Config.TARGET_COL]].copy()
+        df = df[[Config.TARGET_COL]].copy()
 
         logger.info(f"Loaded data from {filepath}")
         return df
@@ -295,6 +296,9 @@ def load_all_weather_data() -> pd.DataFrame:
         .join(dewpoint_df)
     )
 
+    # interpolate missing values in the weather data
+    weather_data = weather_data.interpolate(method="linear", limit=1, limit_direction="both")
+
     return weather_data
 
 
@@ -316,3 +320,26 @@ def load_cyclone_data(file_path):
     df_hourly = df.resample("h").ffill()
     df_hourly["is_cyclone"] = df_hourly["is_cyclone"].astype(bool).astype("category")
     return df_hourly[["is_cyclone"]]
+
+def load_timegpt_series(building_id: str) -> pd.Series:
+    """
+    Load the TimeGPT series from the specified path.
+
+    Returns:
+        pd.Series: The TimeGPT series with timestamps as index.
+    """
+    timegpt_path = Config.TIMEGPT_DATA_DIR / f"timegpt_features_building_{building_id}.csv"
+    df = pd.read_csv(timegpt_path, parse_dates=["record_timestamp"], index_col="record_timestamp")
+    return df["timegpt_prediction"]
+
+def load_timegpt_series_all_buildings() -> dict[str, pd.Series]:
+    """
+    Load TimeGPT series for all buildings.
+
+    Returns:
+        dict[str, pd.Series]: A dictionary where keys are building IDs and values are their respective TimeGPT series.
+    """
+    timegpt_series = {}
+    for building_id in Config.BUILDING_IDS:
+        timegpt_series[building_id] = load_timegpt_series(building_id)
+    return timegpt_series

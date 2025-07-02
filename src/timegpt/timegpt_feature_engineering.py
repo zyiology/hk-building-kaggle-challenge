@@ -27,7 +27,7 @@ from src.stacked_xgboost import data_preprocessing_kaggle
 from src.config import Config
 
 OFFSET_TO_START_PREDICTION = pd.Timedelta(
-    days=21
+    days=7
 )  # Offset to start predictions after the first week
 
 
@@ -246,4 +246,4 @@ def main(building_id: str | None = None, mock_run: bool = False):
 
 
 if __name__ == "__main__":
-    main()
+    main(mock_run=False)

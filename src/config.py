@@ -33,6 +33,8 @@ class Config:
     RAINFALL_DATA_PATH = WEATHER_FOLDER / "daily_SHA_RF_ALL.csv"
     DEWPOINT_DATA_PATH = WEATHER_FOLDER / "20250217-1027-daily_SHA_DEW_ALL.csv"
 
+    TIMEGPT_DATA_DIR = PROJECT_ROOT / "data" / "timegpt_cached"
+
     EXO_WEATHER_COLUMNS_ENSEMBLE = [
         "temperature",
         "humidity",
@@ -44,6 +46,8 @@ class Config:
         "dewpoint_temp_daily",
         "is_cyclone",
     ]
+
+    ENSEMBLE_RESULTS_DIR = PROJECT_ROOT / "results" / "ensemble"
 
     # Original NHiTS paths (BDGP2)
     NHITS_BDGP2_MODEL_SAVE_PATH = PROJECT_ROOT / "models" / "nhits_bdgp2_model"
