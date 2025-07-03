@@ -304,7 +304,8 @@ def create_combined_plot(historical_data_dict, predictions_dict, save_path=None)
 
 
 def only_plot_predictions():
-    test_csv_path = "results/ensemble/20250702_202809_submission.csv"
+    test_csv_path = "results/ensemble/20250703_170829_submission_zeroed_A035_B130.csv"
+    # test_csv_path2 = "results/ensemble/20250703_143327_submission_replaceab.csv"
     test_csv_path2 = "results/test_timegpt_edit.csv"
     label1 = "ensemble"
     label2 = "timegptedit"
@@ -367,8 +368,9 @@ def only_plot_predictions():
 
         # Format dates
         if not pred_data.empty or not pred_data2.empty:
-            ax.xaxis.set_major_locator(mdates.MonthLocator())
-            ax.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d"))
+            locator = mdates.AutoDateLocator()
+            ax.xaxis.set_major_locator(locator)
+            ax.xaxis.set_major_formatter(mdates.AutoDateFormatter(locator))
             plt.setp(ax.xaxis.get_majorticklabels(), rotation=45)
 
     plt.suptitle(
@@ -392,7 +394,7 @@ def main():
 
     # Check if test.csv exists
     # test_csv_path = "test_xgboost7.csv"
-    test_csv_path = "results/ensemble/20250702_212450_submission.csv"
+    test_csv_path = "results/ensemble/20250703_143327_submission_A040_B130.csv"
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")
         return
@@ -464,5 +466,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
-    # only_plot_predictions()
+    # main()
+    only_plot_predictions()

@@ -232,9 +232,6 @@ def engineer_features(
         df_eng["day_of_week"] = df_eng.index.dayofweek
         df_eng["month"] = df_eng.index.month
         df_eng["day_of_year"] = df_eng.index.dayofyear
-        df_eng["week_of_year"] = (
-            df_eng.index.isocalendar().week.astype(int).astype("category")
-        )
         df_eng["is_weekend"] = df_eng["day_of_week"].isin([5, 6]).astype("category")
 
         # Cyclical time features
@@ -263,9 +260,9 @@ def engineer_features(
             df_eng["is_working_hour"] = is_weekday & is_workhour
 
         # convert hour_of_day, day_of_week, month to categorical
-        df_eng["hour_of_day"] = df_eng["hour_of_day"].astype("category")
-        df_eng["day_of_week"] = df_eng["day_of_week"].astype("category")
-        df_eng["month"] = df_eng["month"].astype("category")
+        # df_eng["hour_of_day"] = df_eng["hour_of_day"].astype("category")
+        # df_eng["day_of_week"] = df_eng["day_of_week"].astype("category")
+        # df_eng["month"] = df_eng["month"].astype("category")
 
         # 2. Lag Features (total_cooling_load)
         target_col = Config.TARGET_COL
@@ -435,6 +432,13 @@ def engineer_features(
             # df_eng["day_after_holiday"] = (
             #     df_eng["is_public_holiday"].shift(1).fillna(0).astype("category")
             # )
+
+        df_eng["hour_of_day"] = df_eng.index.hour.astype(int).astype("category")
+        df_eng["day_of_week"] = df_eng.index.dayofweek.astype(int).astype("category")
+        df_eng["month"] = df_eng.index.month.astype(int).astype("category")
+        df_eng["week_of_year"] = (
+            df_eng.index.isocalendar().week.astype(int).astype("category")
+        )
 
     # if building_id is a column, convert it to categorical
     if "building_id" in df_eng.columns:

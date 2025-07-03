@@ -166,7 +166,9 @@ def train_ridge_model(X, y, tree_models, timegpt_series_dict=None):
         )
         for building_id, series in timegpt_series_dict.items():
             # Get the index for the current building in the main dataframe
-            building_idx = Xy_meta_train[Xy_meta_train[Config.BUILDING_ID_COL] == building_id].index
+            building_idx = Xy_meta_train[
+                Xy_meta_train[Config.BUILDING_ID_COL] == building_id
+            ].index
             # Find the intersection of indices between the building's data and the prediction series
             common_idx = building_idx.intersection(series.index)
             # Align and assign the predictions
@@ -201,13 +203,25 @@ def train_ridge_model(X, y, tree_models, timegpt_series_dict=None):
                 linestyle="--",
                 alpha=0.7,
             )
+
+        if "timegpt" in building_df.columns:
+            plt.plot(
+                building_df.index,
+                building_df["timegpt"],
+                label="TimeGPT OOF Preds",
+                linestyle=":",
+                color="orange",
+                alpha=0.7,
+            )
         plt.title(f"Meta-Learner OOF Training Data for Building: {building}")
         plt.xlabel("Timestamp")
         plt.ylabel("Cooling Load")
         plt.legend()
         plt.grid(True, which="both", linestyle="--", linewidth=0.5)
         plt.tight_layout()
-        plt.savefig(Config.ENSEMBLE_RESULTS_DIR / "figures" / f"meta_oof_{building}.png")
+        filepath = Config.ENSEMBLE_RESULTS_DIR / "figures" / f"meta_oof_{building}.png"
+        filepath.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(filepath)
         plt.close()  # Close the plot to avoid displaying it immediately
 
     X_meta_train = Xy_meta_train.drop(columns=["y", Config.BUILDING_ID_COL])

@@ -163,32 +163,35 @@ def train_model_cv(
             [results_df, X_train_full[[Config.BUILDING_ID_COL]]], axis=1
         )
 
-        unique_buildings = results_df[Config.BUILDING_ID_COL].unique()
+        # unique_buildings = results_df[Config.BUILDING_ID_COL].unique()
 
-        for building in unique_buildings:
-            building_df = results_df[results_df[Config.BUILDING_ID_COL] == building]
+        # for building in unique_buildings:
+        #     building_df = results_df[results_df[Config.BUILDING_ID_COL] == building]
 
-            plt.figure(figsize=(18, 6))
-            plt.plot(
-                building_df.index,
-                building_df["y_true"],
-                label="Actual Values",
-                alpha=0.8,
-            )
-            plt.plot(
-                building_df.index,
-                building_df["oof_preds"],
-                label="OOF Predictions",
-                linestyle="--",
-                alpha=0.7,
-            )
-            plt.title(f"OOF Predictions vs. Actuals for Building: {building}")
-            plt.xlabel("Timestamp")
-            plt.ylabel("Cooling Load")
-            plt.legend()
-            plt.grid(True, which="both", linestyle="--", linewidth=0.5)
-            plt.tight_layout()
-            plt.show()
+        #     plt.figure(figsize=(18, 6))
+        #     plt.plot(
+        #         building_df.index,
+        #         building_df["y_true"],
+        #         label="Actual Values",
+        #         alpha=0.8,
+        #     )
+        #     plt.plot(
+        #         building_df.index,
+        #         building_df["oof_preds"],
+        #         label="OOF Predictions",
+        #         linestyle="--",
+        #         alpha=0.7,
+        #     )
+        #     plt.title(f"OOF Predictions vs. Actuals for Building: {building}")
+        #     plt.xlabel("Timestamp")
+        #     plt.ylabel("Cooling Load")
+        #     plt.legend()
+        #     plt.grid(True, which="both", linestyle="--", linewidth=0.5)
+        #     plt.tight_layout()
+        #     plt.savefig(
+        #         Config.ENSEMBLE_RESULTS_DIR / "figures" / f"oof_preds_{building}.png"
+        #     )
+        #     plt.close()
 
     return oof_preds, models
 

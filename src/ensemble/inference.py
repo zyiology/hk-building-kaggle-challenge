@@ -4,6 +4,7 @@ import pandas as pd
 import xgboost as xgb
 from pathlib import Path
 import nixtla
+import matplotlib.pyplot as plt
 
 from src.config import Config
 from src.ensemble.feature_engineering import engineer_features
@@ -24,6 +25,7 @@ def fill_missing_data_walk_forward(
     df_eng_dtypes: pd.Series,
     timestamp_to_look_from: pd.Timestamp | None = None,
     timegpt_series: pd.Series | None = None,
+    plot_filled_df: bool = True,
 ):
     """
     Fills missing target values in the historical data using a walk-forward approach.
@@ -52,6 +54,8 @@ def fill_missing_data_walk_forward(
     logger.info(
         f"Found {len(missing_timestamps)} missing timestamps to fill for building {building_id}."
     )
+
+    missing_timestamps = missing_timestamps.sort_values()
 
     for timestamp_to_fill in missing_timestamps:
         logger.debug(f"Filling value for {timestamp_to_fill}...")
@@ -115,7 +119,6 @@ def fill_missing_data_walk_forward(
                 timegpt_series = update_timegpt_series(timegpt_series, filled_df)
             timegpt_pred = timegpt_series[timestamp_to_fill]
             X_meta_test["timegpt"] = timegpt_pred
-                
 
         # Get final prediction from ridge model
         final_prediction = ridge_model.predict(X_meta_test)
@@ -135,6 +138,28 @@ def fill_missing_data_walk_forward(
 
     logger.info(f"Finished filling missing data for building {building_id}.")
     filled_points_df = pd.DataFrame(filled_points_list).set_index("prediction_time")
+
+    if plot_filled_df:
+        plt.figure(figsize=(12, 6))
+        plt.plot(filled_df.index, filled_df[Config.TARGET_COL], label="Filled Data")
+        plt.scatter(
+            filled_points_df.index,
+            filled_points_df["predicted_load"],
+            color="red",
+            label="Filled Points",
+            zorder=5,
+            s=2,
+        )
+        plt.title(f"Filled Data for Building {building_id}")
+        plt.xlabel("Timestamp")
+        plt.ylabel("Cooling Load")
+        plt.legend()
+        image_path = (
+            Config.ENSEMBLE_RESULTS_DIR / "figures" / f"filled_data_{building_id}.png"
+        )
+        plt.savefig(image_path)
+        plt.close()
+
     return filled_df, filled_points_df, timegpt_series
 
 
@@ -143,7 +168,8 @@ def predict_walk_forward_ensemble(
     lightgbm_model,
     catboost_model,
     ridge_model,
-    pre_eng_building_df: pd.DataFrame,
+    filled_df: pd.DataFrame,
+    raw_building_df: pd.DataFrame,
     n_periods: int,
     historical_end_date: pd.Timestamp,
     building_id: str,
@@ -151,6 +177,7 @@ def predict_walk_forward_ensemble(
     pre_eng_feature_columns: list,
     df_eng_dtypes: pd.Series,
     timegpt_series: pd.Series | None = None,
+    plot_indiv_model_preds: bool = True,
 ):
     """
     Perform walk-forward prediction for an ensemble of models.
@@ -161,7 +188,7 @@ def predict_walk_forward_ensemble(
     )
 
     # History is all data up to the specified end date.
-    history_df = pre_eng_building_df.loc[:historical_end_date].copy()
+    history_df = filled_df.loc[:historical_end_date].copy()
 
     predictions_list = []
     indiv_model_preds = []
@@ -184,15 +211,13 @@ def predict_walk_forward_ensemble(
         # Fill exogenous features from the original dataframe if available
         for col in pre_eng_feature_columns:
             if (
-                col in pre_eng_building_df.columns
-                and current_prediction_timestamp in pre_eng_building_df.index
-                and not pd.isna(
-                    pre_eng_building_df.at[current_prediction_timestamp, col]
-                )
+                col in raw_building_df.columns
+                and current_prediction_timestamp in raw_building_df.index
+                and not pd.isna(raw_building_df.at[current_prediction_timestamp, col])
             ):
-                new_row.loc[current_prediction_timestamp, col] = (
-                    pre_eng_building_df.loc[current_prediction_timestamp, col]
-                )
+                new_row.loc[current_prediction_timestamp, col] = raw_building_df.loc[
+                    current_prediction_timestamp, col
+                ]
             elif col != Config.BUILDING_ID_COL:
                 logger.warning(
                     f"Could not find exogenous data for column {col} at timestamp {current_prediction_timestamp}."
@@ -260,12 +285,14 @@ def predict_walk_forward_ensemble(
                 timegpt_series = update_timegpt_series(timegpt_series, history_df)
             timegpt_pred = timegpt_series[current_prediction_timestamp]
             X_meta_test["timegpt"] = timegpt_pred
-            
-        indiv_model_preds.append(X_meta_test)
 
         # Get final prediction from ridge model
         final_prediction = ridge_model.predict(X_meta_test)
         prediction_value = final_prediction[0]
+
+        X_meta_test["ridge"] = prediction_value
+
+        indiv_model_preds.append(X_meta_test)
 
         predictions_list.append(
             {
@@ -286,41 +313,78 @@ def predict_walk_forward_ensemble(
     indiv_model_preds_csv.parent.mkdir(parents=True, exist_ok=True)
     indiv_model_preds_df.to_csv(indiv_model_preds_csv, index=False)
 
+    if plot_indiv_model_preds:
+        plt.figure(figsize=(12, 6))
+        for model_name in ["xgboost", "lightgbm", "catboost", "timegpt", "ridge"]:
+            if model_name in indiv_model_preds_df.columns:
+                plt.plot(
+                    indiv_model_preds_df.index,
+                    indiv_model_preds_df[model_name],
+                    label=model_name,
+                )
+        plt.title(f"Individual Model Predictions for Building {building_id}")
+        plt.xlabel("Index")
+        plt.ylabel("Predicted Cooling Load")
+        plt.legend()
+        plt.tight_layout()
+        plt.savefig(
+            Config.ENSEMBLE_RESULTS_DIR
+            / "figures"
+            / f"indiv_model_preds_{building_id}.png"
+        )
+        plt.close()
+
     logger.info(f"Finished walk-forward prediction for building {building_id}.")
     return predictions_list
+
 
 with open(".nixtla-api", "r") as f:
     api_key = f.read().strip()
 client = nixtla.NixtlaClient(api_key=api_key)
 
+
 def update_timegpt_series(series: pd.Series, history_df: pd.DataFrame) -> pd.Series:
+    if not isinstance(history_df.index, pd.DatetimeIndex):
+        raise ValueError(
+            "history_df index must be a DatetimeIndex for TimeGPT series update."
+        )
 
     # timegpt only accepts non-nan values
     if history_df[Config.TARGET_COL].isnull().any():
         # find the timestamps of the last non-NaN value, and the first of that continuous stretch of non-NaN values
         last_non_nan_index = history_df[Config.TARGET_COL].last_valid_index()
-        while last_non_nan_index > history_df.index[0] and pd.isna(history_df.at[last_non_nan_index, Config.TARGET_COL]):
-            last_non_nan_index -= pd.Timedelta(hours=1)
+        while last_non_nan_index > history_df.index[0] and pd.isna(  # type: ignore
+            history_df.at[last_non_nan_index, Config.TARGET_COL]
+        ):
+            last_non_nan_index -= pd.Timedelta(hours=1)  # type: ignore
         if last_non_nan_index == history_df.index[0]:
             raise ValueError(
                 "The history_df does not have any valid data before the first NaN value."
             )
-        
+
         last_before_nan_index = last_non_nan_index
-        while last_before_nan_index > history_df.index[0] and pd.notna(history_df.at[last_before_nan_index, Config.TARGET_COL]):
-            last_before_nan_index -= pd.Timedelta(hours=1)
-        last_before_nan_index += pd.Timedelta(hours=1)  # move to the next hour after the last valid index
+        while last_before_nan_index > history_df.index[0] and pd.notna(  # type: ignore
+            history_df.at[last_before_nan_index, Config.TARGET_COL]
+        ):
+            last_before_nan_index -= pd.Timedelta(hours=1)  # type: ignore
+        last_before_nan_index += pd.Timedelta(  # type: ignore
+            hours=1
+        )  # move to the next hour after the last valid index
 
         if last_before_nan_index == last_non_nan_index:
             raise ValueError(
                 "The history_df does not have any valid data before the first NaN value."
             )
         # drop rows before the first valid index
-        history_df = history_df[history_df.index >= last_before_nan_index]
-        logger.info(f"Dropping rows before {last_before_nan_index} due to NaN values in history_df.")
+        history_df = history_df[history_df.index >= last_before_nan_index]  # type: ignore
+        logger.info(
+            f"Dropping rows before {last_before_nan_index} due to NaN values in history_df."
+        )
 
         history_df = history_df[history_df.index <= last_non_nan_index]
-        logger.info(f"Dropping rows after {last_non_nan_index} due to NaN values in history_df.")
+        logger.info(
+            f"Dropping rows after {last_non_nan_index} due to NaN values in history_df."
+        )
 
     # timegpt needs column with datetime index named ds
     old_index_name = history_df.index.name
@@ -330,17 +394,17 @@ def update_timegpt_series(series: pd.Series, history_df: pd.DataFrame) -> pd.Ser
     history_df.rename(columns={old_index_name: "ds"}, inplace=True)
 
     forecast_df = client.forecast(
-                    df=history_df,
-                    h=24,
-                    freq="h",
-                    target_col=Config.TARGET_COL,
-                    time_col="ds",
-                )
-    
+        df=history_df,
+        h=24,
+        freq="h",
+        target_col=Config.TARGET_COL,
+        time_col="ds",
+    )
+
     forecast_df.rename(
-                    columns={"TimeGPT": "timegpt_prediction", "ds": "record_timestamp"},
-                    inplace=True,
-                )
+        columns={"TimeGPT": "timegpt_prediction", "ds": "record_timestamp"},
+        inplace=True,
+    )
     forecast_df.set_index("record_timestamp", inplace=True)
     forecast_series = forecast_df["timegpt_prediction"]
 
@@ -349,7 +413,9 @@ def update_timegpt_series(series: pd.Series, history_df: pd.DataFrame) -> pd.Ser
 
     # if there are any overlapping indices, raise an error
     if not combined_series.index.is_unique:
-        logger.error(f"Overlapping indices found in the combined series: {combined_series.index[combined_series.index.duplicated()]}")
+        logger.error(
+            f"Overlapping indices found in the combined series: {combined_series.index[combined_series.index.duplicated()]}"
+        )
         raise ValueError(
             "The combined series has overlapping indices. "
             "Please ensure the input series and forecast series have unique indices."
