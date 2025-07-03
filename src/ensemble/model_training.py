@@ -5,6 +5,12 @@ import pandas as pd
 from src.ensemble.train_model import tune_and_train, train_model_cv
 from src.ensemble.ridge import train_ridge
 from src.config import Config
+from src.ensemble.diagnostics import (
+    plot_feature_importance,
+    analyze_shap_values,
+    log_ridge_coefficients,
+    plot_residuals,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +103,10 @@ def train_tree_models(X, y, existing_models=None, quick_train=True):
     }
 
     trained_models = {}
+    feature_names = list(X.columns)
+    # Take a sample for SHAP analysis to speed up computation
+    X_sample = X.sample(n=min(1000, len(X)), random_state=Config.RANDOM_SEED)
+
     for name, config in model_configs.items():
         existing_model = None
         run_hyperparameter_tuning = True
@@ -124,6 +134,10 @@ def train_tree_models(X, y, existing_models=None, quick_train=True):
         )
         trained_models[name] = (model, final_params, best_rounds)
 
+        # --- Diagnostics ---
+        plot_feature_importance(model, name, feature_names)
+        analyze_shap_values(model, name, X_sample, feature_names)
+
     return trained_models
 
 
@@ -147,7 +161,8 @@ def train_ridge_model(X, y, tree_models, timegpt_series_dict=None):
             early_stopping_rounds=50,
             cv_strategy="grouped" if y.name != "y_new" else "adaptive",
             n_splits=5,
-            plot_oof=False,
+            plot_oof=True,  # Enable plotting for OOF
+            run_diagnostics=True,  # Enable residual diagnostics
         )
         oof_preds[name] = preds
 
@@ -230,5 +245,8 @@ def train_ridge_model(X, y, tree_models, timegpt_series_dict=None):
     # Train Ridge model
     ridge_default_params = {"fit_intercept": True}
     ridge_model = train_ridge(X_meta_train, y_meta_train, ridge_default_params)
+
+    # --- Diagnostics ---
+    log_ridge_coefficients(ridge_model, list(X_meta_train.columns))
 
     return ridge_model

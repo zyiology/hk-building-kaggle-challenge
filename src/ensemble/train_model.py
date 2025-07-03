@@ -10,6 +10,7 @@ import xgboost.callback
 from catboost import CatBoostRegressor, Pool
 from sklearn.model_selection import ParameterGrid, TimeSeriesSplit
 from src.config import Config
+from src.ensemble.diagnostics import plot_residuals
 
 from src.modeling import (
     create_adaptive_cv_splits,
@@ -33,6 +34,7 @@ def train_model_cv(
     n_splits: int = 5,
     test_size: Optional[int] = None,
     plot_oof: bool = False,
+    run_diagnostics: bool = False,
 ) -> Tuple[pd.Series, List[xgb.Booster] | List[lgb.Booster] | List[CatBoostRegressor]]:
     """
     Trains a model using cross-validation to generate out-of-fold (OOF) predictions.
@@ -52,6 +54,8 @@ def train_model_cv(
         cv_strategy: The cross-validation strategy to use ('adaptive', 'stratified', 'standard').
         n_splits: The number of folds for cross-validation.
         test_size: The size of the test set in each fold (for 'standard' CV).
+        plot_oof: Whether to plot OOF predictions against actuals.
+        run_diagnostics: Whether to run and plot diagnostic analyses (e.g., residuals).
 
     Returns:
         A tuple containing:
@@ -156,6 +160,10 @@ def train_model_cv(
     overall_nrmse = nrmse(y_true_final, y_pred_final)
     logger.info(f"Overall OOF NRMSE: {overall_nrmse:.4f}")
 
+    if run_diagnostics:
+        logger.info(f"Running diagnostics for {model_type}...")
+        plot_residuals(y_true_final, y_pred_final, model_type, X_train_full)
+
     if plot_oof:
         logger.info("Plotting OOF predictions against actuals...")
         results_df = pd.DataFrame({"y_true": y_train_full, "oof_preds": oof_preds})
@@ -163,35 +171,37 @@ def train_model_cv(
             [results_df, X_train_full[[Config.BUILDING_ID_COL]]], axis=1
         )
 
-        # unique_buildings = results_df[Config.BUILDING_ID_COL].unique()
+        unique_buildings = results_df[Config.BUILDING_ID_COL].unique()
 
-        # for building in unique_buildings:
-        #     building_df = results_df[results_df[Config.BUILDING_ID_COL] == building]
+        for building in unique_buildings:
+            building_df = results_df[results_df[Config.BUILDING_ID_COL] == building]
 
-        #     plt.figure(figsize=(18, 6))
-        #     plt.plot(
-        #         building_df.index,
-        #         building_df["y_true"],
-        #         label="Actual Values",
-        #         alpha=0.8,
-        #     )
-        #     plt.plot(
-        #         building_df.index,
-        #         building_df["oof_preds"],
-        #         label="OOF Predictions",
-        #         linestyle="--",
-        #         alpha=0.7,
-        #     )
-        #     plt.title(f"OOF Predictions vs. Actuals for Building: {building}")
-        #     plt.xlabel("Timestamp")
-        #     plt.ylabel("Cooling Load")
-        #     plt.legend()
-        #     plt.grid(True, which="both", linestyle="--", linewidth=0.5)
-        #     plt.tight_layout()
-        #     plt.savefig(
-        #         Config.ENSEMBLE_RESULTS_DIR / "figures" / f"oof_preds_{building}.png"
-        #     )
-        #     plt.close()
+            plt.figure(figsize=(18, 6))
+            plt.plot(
+                building_df.index,
+                building_df["y_true"],
+                label="Actual Values",
+                alpha=0.8,
+            )
+            plt.plot(
+                building_df.index,
+                building_df["oof_preds"],
+                label="OOF Predictions",
+                linestyle="--",
+                alpha=0.7,
+            )
+            plt.title(f"OOF Predictions vs. Actuals for Building: {building}")
+            plt.xlabel("Timestamp")
+            plt.ylabel("Cooling Load")
+            plt.legend()
+            plt.grid(True, which="both", linestyle="--", linewidth=0.5)
+            plt.tight_layout()
+            plt.savefig(
+                Config.ENSEMBLE_RESULTS_DIR
+                / "figures"
+                / f"oof_preds_{building}_{model_type}.png"
+            )
+            plt.close()
 
     return oof_preds, models
 
