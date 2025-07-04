@@ -304,11 +304,13 @@ def create_combined_plot(historical_data_dict, predictions_dict, save_path=None)
 
 
 def only_plot_predictions():
-    test_csv_path = "results/ensemble/20250703_170829_submission_zeroed_A035_B130.csv"
-    # test_csv_path2 = "results/ensemble/20250703_143327_submission_replaceab.csv"
-    test_csv_path2 = "results/test_timegpt_edit.csv"
+    test_csv_path = (
+        "results/ensemble/20250704_123107_submission_zeroed_A030_B120_C085.csv"
+    )
+    test_csv_path2 = "results/ensemble/20250703_170829_submission_zeroed_A035_B130.csv"
+    # test_csv_path2 = "results/test_timegpt_edit.csv"
     label1 = "ensemble"
-    label2 = "timegptedit"
+    label2 = "old_ensemble"
 
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")

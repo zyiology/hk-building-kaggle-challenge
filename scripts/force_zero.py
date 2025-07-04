@@ -138,7 +138,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python -m scripts.force_zero results/ensemble/20250703_170829_submission.csv "BuildingA"
+  python -m scripts.force_zero results/ensemble/20250704_123107_submission.csv "BuildingA"
         """,
     )
 

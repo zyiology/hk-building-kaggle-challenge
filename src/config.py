@@ -48,6 +48,7 @@ class Config:
     ]
 
     ENSEMBLE_RESULTS_DIR = PROJECT_ROOT / "results" / "ensemble"
+    STACKED_CATBOOST_RESULTS_DIR = PROJECT_ROOT / "results" / "stacked_catboost"
 
     # Original NHiTS paths (BDGP2)
     NHITS_BDGP2_MODEL_SAVE_PATH = PROJECT_ROOT / "models" / "nhits_bdgp2_model"
