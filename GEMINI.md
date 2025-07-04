@@ -37,3 +37,5 @@ The data description is available in: `docs/DATA_INFO.md`.
 - `scripts/`: Scripts for handling/orchestrating main workflows
 - `docs/`: Documentation files, including competition brief and data information.
 - `results/`: Directory for storing model outputs, predictions, and evaluation metrics.
+
+The repository is located at /mnt/c/Users/ChiaZ/PythonProjects/hk-building-kaggle-challenge, if you want to use absolute file paths.

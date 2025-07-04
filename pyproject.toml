@@ -21,6 +21,7 @@ dependencies = [
     "neuralforecast>=3.0.2",
     "kaleido>=1.0.0",
     "catboost>=1.2.8",
+    "shap>=0.48.0",
 ]
 
 [[tool.uv.index]]

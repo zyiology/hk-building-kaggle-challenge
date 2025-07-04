@@ -42,14 +42,14 @@ class FeatureEngineer:
                                                  If None, uses default names.
         """
         self.weather_col_config = (
-            weather_col_config if weather_col_config else self.DEFAULT_WEATHER_COL_CONFIG
+            weather_col_config
+            if weather_col_config
+            else self.DEFAULT_WEATHER_COL_CONFIG
         )
         self.target_col = Config.TARGET_COL
         self._weather_features_to_lag = []
 
-    def transform(
-        self, df: pd.DataFrame, only_last_row: bool = False
-    ) -> pd.DataFrame:
+    def transform(self, df: pd.DataFrame, only_last_row: bool = False) -> pd.DataFrame:
         """
         Applies feature engineering to the DataFrame.
 
@@ -128,8 +128,12 @@ class FeatureEngineer:
             for window in windows:
                 if len(df) > window:
                     past_data = df[self.target_col].iloc[-1 - window : -1]
-                    df.loc[last_idx, f"{self.target_col}_roll_mean_{window}h"] = past_data.mean()
-                    df.loc[last_idx, f"{self.target_col}_roll_max_{window}h"] = past_data.max()
+                    df.loc[last_idx, f"{self.target_col}_roll_mean_{window}h"] = (
+                        past_data.mean()
+                    )
+                    df.loc[last_idx, f"{self.target_col}_roll_max_{window}h"] = (
+                        past_data.max()
+                    )
 
         # 5. Weather Features
         df = self._add_weather_features(df, only_last_row=True)
@@ -152,6 +156,8 @@ class FeatureEngineer:
     def _add_time_features(self, df: pd.DataFrame) -> pd.DataFrame:
         """Adds time-based features."""
         idx = df.index
+        if not isinstance(idx, pd.DatetimeIndex):
+            raise ValueError("DataFrame index must be a DatetimeIndex.")
         df["hour_of_day"] = idx.hour
         df["day_of_week"] = idx.dayofweek
         df["month"] = idx.month
@@ -169,6 +175,8 @@ class FeatureEngineer:
 
     def _add_occupancy_features(self, df: pd.DataFrame) -> pd.DataFrame:
         """Adds occupancy-related features."""
+        if not isinstance(df.index, pd.DatetimeIndex):
+            raise ValueError("DataFrame index must be a DatetimeIndex.")
         is_weekday = ~df.index.dayofweek.isin([5, 6])
         is_workhour = (df.index.hour >= 8) & (df.index.hour <= 17)
 
@@ -193,22 +201,33 @@ class FeatureEngineer:
     def _add_rolling_stats_features(self, df: pd.DataFrame) -> pd.DataFrame:
         """Adds rolling window statistics for the target variable."""
         if self.target_col not in df.columns:
-            logger.warning(f"Target '{self.target_col}' not in df. Skipping rolling stats.")
+            logger.warning(
+                f"Target '{self.target_col}' not in df. Skipping rolling stats."
+            )
             return df
 
         windows = [3, 24, 48, 168]
         for window in windows:
             # Shift(1) to prevent data leakage
-            series = df[self.target_col].rolling(window=window, min_periods=1).mean().shift(1)
+            series = (
+                df[self.target_col]
+                .rolling(window=window, min_periods=1)
+                .mean()
+                .shift(1)
+            )
             df[f"{self.target_col}_roll_mean_{window}h"] = series
 
-            series = df[self.target_col].rolling(window=window, min_periods=1).max().shift(1)
+            series = (
+                df[self.target_col].rolling(window=window, min_periods=1).max().shift(1)
+            )
             df[f"{self.target_col}_roll_max_{window}h"] = series
         return df
 
-    def _add_weather_features(self, df: pd.DataFrame, only_last_row: bool = False) -> pd.DataFrame:
+    def _add_weather_features(
+        self, df: pd.DataFrame, only_last_row: bool = False
+    ) -> pd.DataFrame:
         """Adds weather-based features and interactions."""
-        
+
         def get_col(name):
             return self.weather_col_config.get(name)
 
@@ -231,14 +250,19 @@ class FeatureEngineer:
                 interaction_col_name = f"{col1}_x_{col2}"
                 if only_last_row:
                     last_idx = df.index[-1]
-                    df.loc[last_idx, interaction_col_name] = df.loc[last_idx, col1] * df.loc[last_idx, col2]
+                    df.loc[last_idx, interaction_col_name] = (
+                        df.loc[last_idx, col1] * df.loc[last_idx, col2]  # type: ignore
+                    )
                 else:
                     df[interaction_col_name] = df[col1] * df[col2]
 
         # Lagged weather features
         weather_cols_to_lag = [
-            "temperature", "humidity", "diffuse_solar_rad",
-            "global_solar_rad", "direct_solar_rad"
+            "temperature",
+            "humidity",
+            "diffuse_solar_rad",
+            "global_solar_rad",
+            "direct_solar_rad",
         ]
         for generic_name in weather_cols_to_lag:
             col_name = self.weather_col_config.get(generic_name)
@@ -247,11 +271,12 @@ class FeatureEngineer:
                     lag_col_name = f"{col_name}_lag_{lag}h"
                     if only_last_row:
                         if len(df) > lag:
-                            df.loc[df.index[-1], lag_col_name] = df[col_name].iloc[-1 - lag]
+                            df.loc[df.index[-1], lag_col_name] = df[col_name].iloc[
+                                -1 - lag
+                            ]
                     else:
                         df[lag_col_name] = df[col_name].shift(lag)
         return df
-
 
     def _add_holiday_features(self, df: pd.DataFrame) -> pd.DataFrame:
         """Adds holiday-related features."""
@@ -259,7 +284,8 @@ class FeatureEngineer:
             df["is_near_holiday"] = (
                 df["is_public_holiday"]
                 .rolling(window=3, center=True, min_periods=1)
-                .sum() > 0
+                .sum()
+                > 0
             )
             df["day_before_holiday"] = df["is_public_holiday"].shift(-1).fillna(0)
         return df
@@ -296,16 +322,18 @@ class FeatureEngineer:
                         # Using a distinct value like -1 for missing numerical categories
                         # might be better, but 0 is a simple, often safe default.
                         fill_value = 0
-                        if base_type == 'int' and df[col].min() == 0:
-                            fill_value = -1 # Avoid collision if 0 is a real category
+                        if base_type == "int" and df[col].min() == 0:
+                            fill_value = -1  # Avoid collision if 0 is a real category
                         df[col] = df[col].fillna(fill_value)
                     else:
                         df[col] = df[col].fillna("missing")
 
                 try:
-                    df[col] = df[col].astype(base_type).astype("category")
+                    df[col] = df[col].astype(base_type).astype("category")  # type: ignore
                 except Exception as e:
-                    logger.error(f"Could not convert '{col}' to category with base type '{base_type}': {e}")
+                    logger.error(
+                        f"Could not convert '{col}' to category with base type '{base_type}': {e}"
+                    )
                     # Fallback to direct category conversion if intermediate cast fails
                     df[col] = df[col].astype("category")
 
