@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 
 import matplotlib.pyplot as plt
 import lightgbm as lgb
@@ -100,6 +100,7 @@ def train_model_cv(
     models = []
     y_true_collected = []
     y_pred_collected = []
+    building_id_collected = []
 
     for fold, (train_idx, valid_idx) in enumerate(cv_splits):
         X_train, X_valid = X_train_full.iloc[train_idx], X_train_full.iloc[valid_idx]
@@ -148,21 +149,40 @@ def train_model_cv(
         y_true_collected.append(y_valid)
         y_pred_collected.append(
             # TODO see if can figure out why type checker complains about this
-            pd.Series(data=fold_preds, index=y_valid.index)  # type: ignore
+            pd.Series(data=fold_preds, index=y_valid.index, name=Config.TARGET_COL)  # type: ignore
         )
+        building_id_collected.append(X_valid[Config.BUILDING_ID_COL])
 
         score = nrmse(y_valid, fold_preds)
         logger.info(f"Fold {fold + 1} NRMSE: {score:.4f}")
 
     # Final score
-    y_true_final = pd.concat(y_true_collected)
-    y_pred_final = pd.concat(y_pred_collected)
+    # Validate collected lists are all pd.Series
+    for lst, name in [
+        (y_true_collected, "y_true_collected"),
+        (y_pred_collected, "y_pred_collected"),
+        (building_id_collected, "building_id_collected"),
+    ]:
+        for idx, obj in enumerate(lst):
+            if not isinstance(obj, pd.Series):
+                raise TypeError(f"Expected pd.Series in {name}[{idx}], got {type(obj)}")
+
+    # Concatenate lists of Series and cast to pd.Series for static type consistency
+    y_true_final = cast(pd.Series, pd.concat(y_true_collected))
+    y_pred_final = cast(pd.Series, pd.concat(y_pred_collected))
+    building_id_final = cast(pd.Series, pd.concat(building_id_collected))
     overall_nrmse = nrmse(y_true_final, y_pred_final)
     logger.info(f"Overall OOF NRMSE: {overall_nrmse:.4f}")
 
     if run_diagnostics:
         logger.info(f"Running diagnostics for {model_type}...")
-        plot_residuals(y_true_final, y_pred_final, model_type, X_train_full)
+        plot_residuals(
+            y_true_final,
+            y_pred_final,
+            model_type,
+            X_train_full,
+            building_ids=building_id_final,
+        )
 
     if plot_oof:
         logger.info("Plotting OOF predictions against actuals...")

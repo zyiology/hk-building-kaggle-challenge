@@ -128,9 +128,9 @@ def main(
         )
     else:
         logger.info("Training initial models on A+B...")
-        tree_models_ab = train_tree_models(X_ab, y_ab, quick_train=quick_train)
+        tree_models_ab = train_tree_models(X_ab, y_ab, quick_train=quick_train, id="ab")
         ridge_model_ab = train_ridge_model(
-            X_ab, y_ab, tree_models_ab, timegpt_series_dict=timegpt_series_dict
+            X_ab, y_ab, tree_models_ab, timegpt_series_dict=timegpt_series_dict, id="ab"
         )
         save_models(tree_models_ab, ridge_model_ab, "ab")
 
@@ -144,12 +144,20 @@ def main(
 
         # Fine-tune tree models
         fine_tuned_models = train_tree_models(
-            X_new, y_new, existing_models=tree_models_ab, quick_train=quick_train
+            X_new,
+            y_new,
+            existing_models=tree_models_ab,
+            quick_train=quick_train,
+            id=building_id,
         )
 
         # Retrain Ridge model
         ridge_model_new = train_ridge_model(
-            X_new, y_new, fine_tuned_models, timegpt_series_dict=timegpt_series_dict
+            X_new,
+            y_new,
+            fine_tuned_models,
+            timegpt_series_dict=timegpt_series_dict,
+            id=building_id,
         )
         save_models(fine_tuned_models, ridge_model_new, building_id)
 

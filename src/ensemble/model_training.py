@@ -15,7 +15,7 @@ from src.ensemble.diagnostics import (
 logger = logging.getLogger(__name__)
 
 
-def train_tree_models(X, y, existing_models=None, quick_train=True):
+def train_tree_models(X, y, existing_models=None, quick_train=True, id=""):
     """Train or fine-tune XGBoost, LightGBM, and CatBoost models."""
     logger.info("Training tree-based models...")
 
@@ -75,6 +75,7 @@ def train_tree_models(X, y, existing_models=None, quick_train=True):
                 "eval_metric": "rmse",
                 "seed": Config.RANDOM_SEED,
                 "tree_method": "hist",
+                "enable_categorical": True,
             },
             "num_boost_round_default": 1000,
         },
@@ -135,13 +136,13 @@ def train_tree_models(X, y, existing_models=None, quick_train=True):
         trained_models[name] = (model, final_params, best_rounds)
 
         # --- Diagnostics ---
-        plot_feature_importance(model, name, feature_names)
-        analyze_shap_values(model, name, X_sample, feature_names)
+        plot_feature_importance(model, name, feature_names, id=id)
+        analyze_shap_values(model, name, X_sample, feature_names, id=id)
 
     return trained_models
 
 
-def train_ridge_model(X, y, tree_models, timegpt_series_dict=None):
+def train_ridge_model(X, y, tree_models, timegpt_series_dict=None, id=""):
     """Train a Ridge regression model as a meta-learner."""
     logger.info("Training Ridge Regression model...")
 
@@ -247,6 +248,6 @@ def train_ridge_model(X, y, tree_models, timegpt_series_dict=None):
     ridge_model = train_ridge(X_meta_train, y_meta_train, ridge_default_params)
 
     # --- Diagnostics ---
-    log_ridge_coefficients(ridge_model, list(X_meta_train.columns))
+    log_ridge_coefficients(ridge_model, list(X_meta_train.columns), id=id)
 
     return ridge_model

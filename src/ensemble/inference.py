@@ -124,6 +124,9 @@ def fill_missing_data_walk_forward(
         final_prediction = ridge_model.predict(X_meta_test)
         prediction_value = final_prediction[0]
 
+        # make sure prediction_value is clipped to 0
+        prediction_value = max(prediction_value, 0)
+
         # Fill the missing value in our working dataframe
         filled_df.loc[timestamp_to_fill, Config.TARGET_COL] = prediction_value
         filled_points_list.append(
