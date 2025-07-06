@@ -36,3 +36,6 @@ torch = [
 torchvision = [
   { index = "pytorch-cu124", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
+
+[project.scripts]
+run-stacked-ensemble = "src.stacked_ensemble.main:main"

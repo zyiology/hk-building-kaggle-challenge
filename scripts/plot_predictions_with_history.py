@@ -129,7 +129,7 @@ def plot_building_data(building_id, historical_data, predictions, save_path=None
         predictions (pd.DataFrame): Prediction data
         save_path (str, optional): Path to save the plot
     """
-    fig, ax = plt.subplots(figsize=(15, 8))
+    fig, ax = plt.subplots(figsize=(30, 16))
 
     # Plot historical data
     if not historical_data.empty:
@@ -305,12 +305,12 @@ def create_combined_plot(historical_data_dict, predictions_dict, save_path=None)
 
 def only_plot_predictions():
     test_csv_path = (
-        "results/ensemble/20250704_123107_submission_zeroed_A030_B120_C085.csv"
+        "results/ensemble/20250704_123107_submission_zeroed_A035_B120_C085.csv"
     )
-    test_csv_path2 = "results/ensemble/20250703_170829_submission_zeroed_A035_B130.csv"
+    test_csv_path2 = "results/ensemble/20250707_000443_submission.csv"
     # test_csv_path2 = "results/test_timegpt_edit.csv"
     label1 = "ensemble"
-    label2 = "old_ensemble"
+    label2 = "ensemble2"
 
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")
@@ -396,7 +396,7 @@ def main():
 
     # Check if test.csv exists
     # test_csv_path = "test_xgboost7.csv"
-    test_csv_path = "results/ensemble/20250703_143327_submission_A040_B130.csv"
+    test_csv_path = "results/stacked_ensemble/20250706_234002_submission.csv"
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")
         return

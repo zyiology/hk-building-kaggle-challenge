@@ -15,6 +15,11 @@ from src.stacked_catboost.inference import (
     predict_walk_forward,
 )
 from src.stacked_catboost.file_utils import save_models, save_submission_csv
+from src.stacked_catboost.diagnostics import (
+    plot_feature_importance,
+    analyze_shap_values,
+    plot_residuals,
+)
 from src.config import Config
 
 
@@ -62,7 +67,9 @@ def main(use_cached_ab: bool = False, quick_train: bool = True):
         ] = building_a_temp.loc[
             building_a_temp.index >= pd.Timestamp("2024-11-30 23:59:59"),
             Config.TARGET_COL,
-        ].replace(0, np.nan)
+        ].replace(
+            0, np.nan
+        )
 
         building_dfs["A"] = building_a_temp
 
@@ -77,7 +84,9 @@ def main(use_cached_ab: bool = False, quick_train: bool = True):
         ] = building_b_temp.loc[
             building_b_temp.index > pd.Timestamp("2024-12-13 23:59:59"),
             Config.TARGET_COL,
-        ].replace(0, np.nan)
+        ].replace(
+            0, np.nan
+        )
         building_dfs["B"] = building_b_temp
 
     # Engineer features
@@ -107,18 +116,59 @@ def main(use_cached_ab: bool = False, quick_train: bool = True):
                         f"Column {col} dtype mismatch: {ab_pooled_df[col].dtype} vs {dtype}. Converting."
                     )
 
-    ab_pooled_df[Config.BUILDING_ID_COL] = ab_pooled_df[Config.BUILDING_ID_COL].astype(
-        "category"
-    )
+    ab_pooled_df[Config.BUILDING_ID_COL] = ab_pooled_df[
+        Config.BUILDING_ID_COL
+    ].astype("category")
     ab_pooled_df = ab_pooled_df.dropna()
     X_ab = ab_pooled_df.drop(columns=["y"])
     y_ab = ab_pooled_df["y"]
 
     if use_cached_ab:
         logger.info("Skipping training on pooled A+B...")
+        model_stage1_ab = joblib.load(
+            Config.STACKED_CATBOOST_RESULTS_DIR / "catboost_model_stage1_ab.joblib"
+        )
+        model_stage2_ab = joblib.load(
+            Config.STACKED_CATBOOST_RESULTS_DIR / "catboost_model_stage2_ab.joblib"
+        )
+
     else:
         logger.info("Training initial models on A+B...")
-        train_stacked_catboost(X_ab, y_ab, quick_train=quick_train, id="ab")
+        model_stage1_ab, model_stage2_ab, diag_data_ab = train_stacked_catboost(
+            X_ab, y_ab, quick_train=quick_train, id="ab"
+        )
+        # --- Diagnostics for A+B ---
+        logger.info("--- Running Diagnostics for A+B ---")
+        plot_feature_importance(
+            model_stage1_ab, "CatBoost_Stage1", diag_data_ab["time_features"], id="ab"
+        )
+        plot_feature_importance(
+            model_stage2_ab, "CatBoost_Stage2", diag_data_ab["exo_features"], id="ab"
+        )
+        analyze_shap_values(
+            model_stage1_ab,
+            "CatBoost_Stage1",
+            diag_data_ab["X_time"],
+            diag_data_ab["time_features"],
+            id="ab",
+        )
+        analyze_shap_values(
+            model_stage2_ab,
+            "CatBoost_Stage2",
+            diag_data_ab["X_exo"],
+            diag_data_ab["exo_features"],
+            id="ab",
+        )
+        if diag_data_ab["building_ids"] is not None:
+            total_preds = model_stage1_ab.predict(
+                diag_data_ab["X_time"]
+            ) + model_stage2_ab.predict(diag_data_ab["X_exo"])
+            plot_residuals(
+                diag_data_ab["y"],
+                total_preds,
+                "StackedCatBoost",
+                diag_data_ab["building_ids"],
+            )
 
     # --- Transfer Learning for C and D ---
     for building_id in ["C", "D"]:
@@ -128,17 +178,56 @@ def main(use_cached_ab: bool = False, quick_train: bool = True):
         y_new = df_eng["y"]
         y_new.name = "y_new"
 
-        model_stage1_ab = joblib.load(Config.STACKED_CATBOOST_RESULTS_DIR / "catboost_model_stage1_ab.joblib")
-        model_stage2_ab = joblib.load(Config.STACKED_CATBOOST_RESULTS_DIR / "catboost_model_stage2_ab.joblib")
-
-        train_stacked_catboost(
-            X_new, 
-            y_new, 
-            quick_train=quick_train, 
-            id=building_id, 
-            existing_model_stage1=model_stage1_ab, 
-            existing_model_stage2=model_stage2_ab
+        (
+            model_stage1_new,
+            model_stage2_new,
+            diag_data_new,
+        ) = train_stacked_catboost(
+            X_new,
+            y_new,
+            quick_train=quick_train,
+            id=building_id,
+            existing_model_stage1=model_stage1_ab,
+            existing_model_stage2=model_stage2_ab,
         )
+        # --- Diagnostics for Transfer Learning ---
+        logger.info(f"--- Running Diagnostics for Building {building_id} ---")
+        plot_feature_importance(
+            model_stage1_new,
+            "CatBoost_Stage1",
+            diag_data_new["time_features"],
+            id=building_id,
+        )
+        plot_feature_importance(
+            model_stage2_new,
+            "CatBoost_Stage2",
+            diag_data_new["exo_features"],
+            id=building_id,
+        )
+        analyze_shap_values(
+            model_stage1_new,
+            "CatBoost_Stage1",
+            diag_data_new["X_time"],
+            diag_data_new["time_features"],
+            id=building_id,
+        )
+        analyze_shap_values(
+            model_stage2_new,
+            "CatBoost_Stage2",
+            diag_data_new["X_exo"],
+            diag_data_new["exo_features"],
+            id=building_id,
+        )
+        if diag_data_new["building_ids"] is not None:
+            total_preds_new = model_stage1_new.predict(
+                diag_data_new["X_time"]
+            ) + model_stage2_new.predict(diag_data_new["X_exo"])
+            plot_residuals(
+                diag_data_new["y"],
+                total_preds_new,
+                "StackedCatBoost",
+                diag_data_new["building_ids"],
+            )
 
     # --- Prediction ---
     all_predictions = []
@@ -198,7 +287,9 @@ def main(use_cached_ab: bool = False, quick_train: bool = True):
         all_predictions.extend(predictions)
 
         # Store data for plotting
-        predictions_df_for_plot = pd.DataFrame(predictions).set_index("prediction_time")
+        predictions_df_for_plot = pd.DataFrame(predictions).set_index(
+            "prediction_time"
+        )
         plot_data[building_id] = {
             "historical": historical_data,
             "filled": filled_points_df,

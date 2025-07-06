@@ -26,4 +26,4 @@ torch.set_float32_matmul_precision(matmul_precision)
 logger.info(f"Torch float32 matmul precision set to '{matmul_precision}'.")
 
 if __name__ == "__main__":
-    train_ensemble(use_cached_ab=False, quick_train=True, use_timegpt=True)
+    train_ensemble(use_cached_ab=False, quick_train=False, use_timegpt=False)

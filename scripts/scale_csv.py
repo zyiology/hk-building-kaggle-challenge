@@ -173,7 +173,7 @@ Examples:
   python scale_csv.py input.csv output.csv "A:1.2,B:0.8,C:1.1,D:0.9"
   python scale_csv.py data/test.csv data/test_scaled.csv "A:1.1,B:0.95" --verbose
   python scale_csv.py predictions.csv scaled_predictions.csv "BuildingA:1.05,BuildingB:1.15"
-  python -m scripts.scale_csv results/ensemble/20250704_123107_submission_zeroed.csv results/ensemble/20250704_123107_submission_zeroed_A030_B120_C085.csv "BuildingA:0.30,BuildingB:1.2;BuildingC:0.85"
+  python -m scripts.scale_csv results/ensemble/20250704_123107_submission_zeroed_A040_B125_C090.csv results/ensemble/20250704_123107_submission_zeroed_A040_B125_C095.csv "BuildingC:1.05555555556"
 
   
         """,
