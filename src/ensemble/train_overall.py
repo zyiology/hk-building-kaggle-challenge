@@ -88,7 +88,6 @@ def main(
     for building_id, df in building_dfs.items():
         df_eng = engineer_features(
             df,
-            weather_col_config=Config.WEATHER_COLUMN_MAPPING,
             only_engineer_last_row=False,
         )
         building_df_eng[building_id] = df_eng
