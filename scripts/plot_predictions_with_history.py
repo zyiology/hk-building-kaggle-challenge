@@ -305,12 +305,12 @@ def create_combined_plot(historical_data_dict, predictions_dict, save_path=None)
 
 def only_plot_predictions():
     test_csv_path = (
-        "results/ensemble/20250704_123107_submission_zeroed_A035_B120_C085.csv"
+        "results/ensemble/20250704_123107_submission_zeroed_A040_B135_C095.csv"
     )
-    test_csv_path2 = "results/ensemble/20250707_000443_submission.csv"
+    test_csv_path2 = "results/test_xgboost23_zeroed_A200_C180.csv"
     # test_csv_path2 = "results/test_timegpt_edit.csv"
     label1 = "ensemble"
-    label2 = "ensemble2"
+    label2 = "xgboost23"
 
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")
@@ -395,8 +395,12 @@ def main():
     print("=== Cooling Load Prediction Visualization ===\n")
 
     # Check if test.csv exists
-    # test_csv_path = "test_xgboost7.csv"
-    test_csv_path = "results/stacked_ensemble/20250706_234002_submission.csv"
+    test_csv_path = (
+        "results/ensemble/20250704_123107_submission_zeroed_A040_B135_C095_replaceb.csv"
+    )
+    # test_csv_path = (
+    #     "results/ensemble/20250704_123107_submission_zeroed_A040_B135_C095.csv"
+    # )
     if not Path(test_csv_path).exists():
         print(f"Error: {test_csv_path} not found!")
         return
@@ -468,5 +472,5 @@ def main():
 
 
 if __name__ == "__main__":
-    # main()
-    only_plot_predictions()
+    main()
+    # only_plot_predictions()

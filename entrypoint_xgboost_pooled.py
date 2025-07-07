@@ -16,7 +16,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--model_type",
         type=str,
-        default="xgboost_residuals",
+        default="xgboost",
         choices=["xgboost", "lightgbm", "xgboost_residuals"],
         help="Type of model to train (xgboost or lightgbm or xgboost_residuals).",
     )

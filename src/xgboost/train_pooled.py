@@ -282,10 +282,11 @@ def main(args):
 
     logger.info("Phase 1: Data Preparation & Feature Engineering")
 
-    df_timegpt_a = data_preprocessing.load_timegpt_data(TIMEGPT_A_DATA)
-    df_timegpt_b = data_preprocessing.load_timegpt_data(TIMEGPT_B_DATA)
-    df_timegpt_c = data_preprocessing.load_timegpt_data(TIMEGPT_C_DATA)
-    df_timegpt_d = data_preprocessing.load_timegpt_data(TIMEGPT_D_DATA)
+    # df_timegpt_a = data_preprocessing.load_timegpt_data(TIMEGPT_A_DATA)
+    # df_timegpt_b = data_preprocessing.load_timegpt_data(TIMEGPT_B_DATA)
+    # df_timegpt_c = data_preprocessing.load_timegpt_data(TIMEGPT_C_DATA)
+    # df_timegpt_d = data_preprocessing.load_timegpt_data(TIMEGPT_D_DATA)
+    df_timegpt_a = df_timegpt_b = df_timegpt_c = df_timegpt_d = None
 
     df_a_raw, df_a_with_data = data_preprocessing.preprocess_data_building(
         BUILDING_A_DATA, df_timegpt_a
@@ -595,35 +596,35 @@ def main(args):
     final_model_d.load_model(MODEL_D_FINETUNED_PATH)
 
     logger.info("Generating predictions for Building A...")
-    # preds_a = predict_walk_forward(
-    #     final_base_model,
-    #     df_a_raw.copy(),
-    #     30 * 24,
-    #     "A",
-    #     common_model_features,
-    #     weather_cols_for_ffill,
-    #     holiday_col_for_ffill,
-    #     building_id_dtype_for_pred,
-    #     timegpt_df=df_timegpt_a,
-    # )
-    # all_building_predictions.extend(preds_a)
+    preds_a = predict_walk_forward(
+        final_base_model,
+        df_a_raw.copy(),
+        30 * 24,
+        "A",
+        common_model_features,
+        weather_cols_for_ffill,
+        holiday_col_for_ffill,
+        building_id_dtype_for_pred,
+        timegpt_df=df_timegpt_a,
+    )
+    all_building_predictions.extend(preds_a)
 
-    # logger.info("Generating predictions for Building B...")
-    # # building b's data ends on 2024-12-21, so we need to predict 10 extra days
-    # # to match the 30-day prediction window
-    # preds_b = predict_walk_forward(
-    #     final_base_model,
-    #     df_b_raw.copy(),
-    #     41 * 24,
-    #     "B",
-    #     common_model_features,
-    #     weather_cols_for_ffill,
-    #     holiday_col_for_ffill,
-    #     building_id_dtype_for_pred,
-    #     timegpt_df=df_timegpt_b,
-    #     # timegpt_start_date="2024-06-28 00:00:00",  # Start date for TimeGPT features
-    # )
-    # all_building_predictions.extend(preds_b)
+    logger.info("Generating predictions for Building B...")
+    # building b's data ends on 2024-12-21, so we need to predict 10 extra days
+    # to match the 30-day prediction window
+    preds_b = predict_walk_forward(
+        final_base_model,
+        df_b_raw.copy(),
+        41 * 24,
+        "B",
+        common_model_features,
+        weather_cols_for_ffill,
+        holiday_col_for_ffill,
+        building_id_dtype_for_pred,
+        timegpt_df=df_timegpt_b,
+        # timegpt_start_date="2024-06-28 00:00:00",  # Start date for TimeGPT features
+    )
+    all_building_predictions.extend(preds_b)
 
     logger.info("Generating predictions for Building C...")
     preds_c = predict_walk_forward(
